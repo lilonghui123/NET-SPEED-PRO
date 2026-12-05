@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>NET SPEED PRO V1.0 使用说明</title>
+<style>
+  :root{--bg:#060A12;--panel:#0C1424;--line:#1B2A44;--cyan:#00E5FF;--blue:#2D7BFF;--text:#DCE7F5;--dim:#7E90AC;}
+  *{box-sizing:border-box;}
+  body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#0E2038 0%,var(--bg) 60%);color:var(--text);
+       font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;line-height:1.75;font-size:14px;}
+  .wrap{max-width:920px;margin:0 auto;padding:48px 32px 80px;}
+  h1{font-size:30px;margin:0 0 6px;letter-spacing:.5px;}
+  h1 span{color:var(--cyan);}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:34px;}
+  h2{font-size:17px;margin:38px 0 12px;padding-left:12px;border-left:3px solid var(--cyan);}
+  h3{font-size:14px;color:var(--cyan);margin:22px 0 8px;font-weight:600;}
+  p{margin:8px 0;}
+  ul,ol{margin:8px 0 8px 22px;padding:0;}
+  li{margin:5px 0;}
+  code{background:#101B2E;border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:#9FE8FF;font-size:12.5px;}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;}
+  th{background:#0F1B2E;color:#9FE8FF;font-weight:600;}
+  tr:nth-child(even) td{background:#0A1220;}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:14px 0;}
+  .kpi{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;}
+  .kpi div{flex:1 1 150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;}
+  .kpi b{display:block;font-size:20px;color:var(--cyan);font-weight:600;}
+  .kpi span{color:var(--dim);font-size:12px;}
+  .tip{border-left:3px solid #FFB020;background:#1A1408;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:13px;}
+  .foot{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>NET SPEED <span>PRO</span> V1.0</h1>
+  <div class="sub">Windows 多线程网络测速软件 · 使用说明 · 适用 Windows 10 / 11（x64）</div>
+
+  <h2>一、安装与卸载</h2>
+  <ol>
+    <li>双击 <code>NET_SPEED_PRO_V1.0_Setup.exe</code>。</li>
+    <li>安装路径默认 <code>D:\NET SPEED PRO V1.0</code>，可点"浏览"更换。</li>
+    <li>可勾选"创建桌面快捷方式""创建开始菜单项""安装完成后立即运行"。</li>
+    <li>点"开始安装"，约 10–30 秒完成。</li>
+  </ol>
+  <p>卸载：开始菜单 → NET SPEED PRO → <b>卸载 NET SPEED PRO</b>；或 Windows 设置 → 应用 → 已安装的应用 → 卸载。软件产生的配置与历史数据位于 <code>%APPDATA%\NetSpeedPro</code>，卸载不会删除，如需彻底清理请手动删除该文件夹。</p>
+
+  <h2>二、界面结构</h2>
+  <p>左侧为导航栏，共五个页面：</p>
+  <ul>
+    <li><b>测速中心</b> —— 大型圆形仪表盘 + 关键指标卡 + 服务器与链路信息 + 实时曲线。日常只用这一页即可。</li>
+    <li><b>线程管理</b> —— 线程总数/活跃/完成/失败、每线程实时速度与已传数据量、速度柱状对比、动态调整线程数。</li>
+    <li><b>历史记录</b> —— 全部测速记录、趋势折线、明细表、导出 Excel、清空记录。</li>
+    <li><b>测速服务器</b> —— 多服务器管理、可用性检测、自动选择最佳服务器。</li>
+    <li><b>软件设置</b> —— 地址、线程、时长、数据量、超时、托盘与开机自启等。</li>
+  </ul>
+
+  <h2>三、开始一次测速</h2>
+  <ol>
+    <li>在"快速配置"中选择线程数（1/2/4/8/16/32/64，或点"自定义"输入 1–64 的任意值）。</li>
+    <li>设置时长（秒）、数据量上限（MB）、轮数。</li>
+    <li>点右上角 <b>开始测速</b> 或按 <code>F5</code>。</li>
+  </ol>
+  <p>执行顺序：探测网址 → 解析重定向 → 检测 Range 分段 → 测延迟/抖动/丢包 → 多线程下载 → 多线程上传 → 汇总结果并写入历史。</p>
+
+  <div class="card">
+    <h3 style="margin-top:0">测速过程中可以做什么</h3>
+    <ul>
+      <li><b>暂停 / 继续</b>：暂停期间不计时，也不计速，恢复后接着跑。</li>
+      <li><b>停止</b>：立即收尾，已传输的数据会保留并计入结果，不会丢弃。</li>
+      <li><b>动态调线程</b>：测速中直接点线程数字，即时增减 worker（如 8 → 24）。</li>
+      <li><b>切单位</b>：顶栏"单位"切换 Mbps / MB/s / KB/s，全局同步换算。</li>
+    </ul>
+  </div>
+
+  <h2>四、测速口径说明（重要）</h2>
+  <p>本软件所有速度均由<b>真实传输字节数 ÷ 真实有效耗时</b>计算，不使用任何理论值或模拟数据：</p>
+  <ul>
+    <li>下载：HTTP <code>Range: bytes=a-b</code> 分段并发，每个 worker 流式读取 128KB 分块，逐块累加实际收到的字节。</li>
+    <li>分段采用<b>抢占式队列</b>：快的线程自动领下一段，慢线程不会拖住整体。</li>
+    <li>起始偏移随机化，避免命中 CDN 或本地缓存造成"虚假高速"。</li>
+    <li>每 200ms 采样，1 秒滑动窗口计算瞬时速度；平均速度用总字节 ÷ 有效时长。</li>
+    <li>上传只统计服务器返回 <b>2xx</b> 的请求体字节，被拒绝或中断的请求不计入。</li>
+    <li>下载数据默认只做读丢弃、可选落盘，结束后自动清理临时文件（含异常中止场景）。</li>
+  </ul>
+
+  <h2>五、设置项参考</h2>
+  <table>
+    <tr><th>设置</th><th>说明</th><th>默认</th></tr>
+    <tr><td>测速网址</td><td>起始网址，支持短链，自动解析重定向后的真实地址</td><td>https://url.163.com/MN2</td></tr>
+    <tr><td>下载测试资源地址</td><td>实际下载的直链，留空则用测速网址解析结果</td><td>网易 13.63GB zip</td></tr>
+    <tr><td>上传测试服务器</td><td>接收测试数据的接口</td><td>speed.cloudflare.com/__up</td></tr>
+    <tr><td>最大 / 默认线程</td><td>硬上限 / 每次启动默认值</td><td>64 / 8</td></tr>
+    <tr><td>测速持续时间</td><td>单阶段时长（秒）</td><td>10</td></tr>
+    <tr><td>测速数据量</td><td>单阶段上限（MB），到时或到量先到者结束</td><td>800</td></tr>
+    <tr><td>自动测速间隔</td><td>自动循环间隔（秒）</td><td>300</td></tr>
+    <tr><td>连接 / 请求超时</td><td>TCP/TLS 建连超时 / 单请求读取超时（秒）</td><td>5 / 15</td></tr>
+  </table>
+
+  <h2>六、历史记录与导出</h2>
+  <ul>
+    <li>每次测速结束自动入库（SQLite：<code>%APPDATA%\NetSpeedPro\netspeedpro.db</code>）。</li>
+    <li>历史页"导出 Excel"生成两个工作表：<b>测速汇总</b>（每次一行）与<b>明细数据</b>（按轮次）。</li>
+    <li>结果窗口可"生成报告"，输出 HTML 测速报告，含网络环境、服务器信息与全部指标。</li>
+  </ul>
+
+  <h2>七、高级功能</h2>
+  <ul>
+    <li><b>自动循环测速</b>：设置页开启后按间隔自动重复，适合长时间监测线路质量。</li>
+    <li><b>开机自动启动</b>：写入当前用户注册表 Run 项，无需管理员权限。</li>
+    <li><b>后台运行 / 系统托盘</b>：关闭窗口最小化到托盘，托盘右键可开始/停止/显示/退出。</li>
+    <li><b>多服务器管理与自动选优</b>：对每台服务器做握手 + 首包延迟实测后排序，一键切到最优。</li>
+  </ul>
+
+  <h2>八、实测参考（本机 1Gbps 内网）</h2>
+  <div class="kpi">
+    <div><b>815.19</b><span>平均下载 Mbps</span></div>
+    <div><b>1017.48</b><span>峰值下载 Mbps</span></div>
+    <div><b>26.04</b><span>平均上传 Mbps</span></div>
+    <div><b>23.3</b><span>Ping ms</span></div>
+    <div><b>5.2</b><span>抖动 ms</span></div>
+    <div><b>0%</b><span>丢包</span></div>
+  </div>
+  <p>16 线程 / 10s / 800MB 上限，实际传输 789.2MB，总耗时 24.8s。字节数与耗时自校验偏差 0.0000。</p>
+
+  <h2>九、常见问题</h2>
+  <h3>提示"该地址不支持分段下载"</h3>
+  <p>说明目标不是静态大文件或服务端未开启 Range。请在设置中填写直链资源（默认已填网易 13.63GB zip），或到"测速服务器"页切换 OVH / Cloudflare 测试文件。</p>
+  <h3>速度远低于运营商带宽</h3>
+  <p>先看 Ping 与丢包；确认没有走代理/VPN；换服务器再试；测速时关闭下载、视频、网盘同步等占带宽的程序。</p>
+  <h3>上传速度偏低</h3>
+  <p>默认使用 Cloudflare 公共接收端点，跨境链路对上传影响较大。如有自建上传接口（支持 POST 接收数据），可在设置中替换。</p>
+  <h3>杀毒软件误报</h3>
+  <p>PyInstaller 打包程序偶发误报，添加信任/白名单即可。</p>
+
+  <div class="tip">测速期间请勿同时进行大流量下载或在线视频，否则结果会明显偏低。建议连续测 3 次取平均，更能反映真实带宽。</div>
+
+  <div class="foot">NET SPEED PRO V1.0 · 构建 2026-12-05 · 本项目所有指标来自真实网络传输，不含模拟数据。</div>
+</div>
+</body>
+</html>

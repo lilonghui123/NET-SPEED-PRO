@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NET SPEED PRO</string>
+    <string name="channel_name">测速状态</string>
+    <string name="channel_desc">显示正在进行的网络测速与完成通知</string>
+</resources>
