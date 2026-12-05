@@ -16,13 +16,7 @@ keystore/
 app/build/
 captures/
 
-# iOS / macOS
-xcuserdata/
-DerivedData/
-build/
-*.xcuserstate
-.DS_Store
-
 # 生成物
 screenshots/**/tmp_*
 *.tmp
+.DS_Store
