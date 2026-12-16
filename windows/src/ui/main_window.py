@@ -15,12 +15,11 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QGridLa
                                QStackedWidget, QStatusBar, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import theme
-from .page_history import HistoryPage
-from .page_servers import ServersPage
-from .page_settings import SettingsPage
 from .page_speed import SpeedPage
-from .page_threads import ThreadsPage
 from .widgets import NavButton, StatusPill
+
+# 其余四个页面（以及它们依赖的 pyqtgraph）在首次进入 / 预热时才 import，
+# 这样冷启动只需要装载真正会用到的模块。
 
 from core import netinfo
 from core.config import APP_NAME, APP_VERSION, Config, app_data_dir
@@ -37,10 +36,17 @@ def resource_path(rel: str) -> str:
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), rel)
 
 
+_ICON_CACHE: Optional[QIcon] = None
+
+
 def make_icon() -> QIcon:
+    global _ICON_CACHE
+    if _ICON_CACHE is not None:
+        return _ICON_CACHE
     ico = resource_path(os.path.join("assets", "icon.ico"))
     if os.path.exists(ico):
-        return QIcon(ico)
+        _ICON_CACHE = QIcon(ico)
+        return _ICON_CACHE
     pm = QPixmap(256, 256)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
@@ -54,7 +60,8 @@ def make_icon() -> QIcon:
     p.setPen(QPen(QColor(45, 123, 255), 10, Qt.SolidLine, Qt.RoundCap))
     p.drawArc(70, 70, 116, 116, 200 * 16, -120 * 16)
     p.end()
-    return QIcon(pm)
+    _ICON_CACHE = QIcon(pm)
+    return _ICON_CACHE
 
 
 class NetProbeThread(QThread):
@@ -172,6 +179,8 @@ class MainWindow(QMainWindow):
 
         self._running = False
         self._user_stopped = False
+        self._theme_current = theme.current_mode()
+        self._theme_pending = False
         self._last_result: Dict[str, Any] = {}
         self._last_probe = None
         self._auto_timer = QTimer(self)
@@ -189,6 +198,11 @@ class MainWindow(QMainWindow):
         self._poll.timeout.connect(self._drain_events)
         self._poll.start(80)
 
+        # 跟随系统：每 5 秒比对一次 Windows 深浅色设置
+        self._theme_timer = QTimer(self)
+        self._theme_timer.timeout.connect(self._watch_system_theme)
+        self._theme_timer.start(5000)
+
         self._probe_thread: Optional[NetProbeThread] = None
         self._net_env: Dict[str, Any] = {}
         self._net_timer = QTimer(self)
@@ -197,6 +211,10 @@ class MainWindow(QMainWindow):
 
         self.apply_settings_to_app(first=True)
         self._update_net_status()
+        # 首帧之后再逐个预热：曲线（pyqtgraph）先挂上，其余页面分摊到后面几拍
+        QTimer.singleShot(30, self.speed_page.build_charts)
+        for delay, idx in ((900, 1), (1400, 3), (1700, 2), (2000, 4)):
+            QTimer.singleShot(delay, lambda i=idx: self._ensure_page(i))
         self.status("就绪 · 默认测速源已设置为网易短链接，开始时会自动解析最终目标", ok=True)
 
     # ---------------- 界面 ----------------
@@ -300,16 +318,14 @@ class MainWindow(QMainWindow):
         tl.addWidget(self.btn_quick_stop)
         rl.addWidget(top)
 
-        # ---- 页面 ----
+        # ---- 页面（除测速页外全部按需创建，首帧不等它们） ----
         self.stack = QStackedWidget()
+        self._pages: Dict[int, QWidget] = {}
         self.speed_page = SpeedPage(self.cfg)
-        self.threads_page = ThreadsPage(self.cfg.unit)
-        self.history_page = HistoryPage(self.db, self.cfg.unit)
-        self.servers_page = ServersPage(self.db, self.cfg.unit)
-        self.settings_page = SettingsPage(self.cfg)
-        for p in (self.speed_page, self.threads_page, self.history_page,
-                  self.servers_page, self.settings_page):
-            self.stack.addWidget(p)
+        self._pages[0] = self.speed_page
+        self.stack.addWidget(self.speed_page)
+        for _ in range(4):
+            self.stack.addWidget(QWidget())   # 占位，首次访问时替换为真实页面
         rl.addWidget(self.stack, 1)
 
         # ---- 状态栏 ----
@@ -327,7 +343,7 @@ class MainWindow(QMainWindow):
 
         outer.addWidget(right, 1)
 
-        # ---- 连接 ----
+        # ---- 连接（测速页常驻；其余页面在 _make_page 里接好） ----
         self.speed_page.request_start.connect(self.start_test)
         self.speed_page.request_stop.connect(self.stop_test)
         self.speed_page.request_pause.connect(self.pause_test)
@@ -335,21 +351,117 @@ class MainWindow(QMainWindow):
         self.speed_page.request_report.connect(lambda: self.generate_report(self._last_result))
         self.speed_page.threads_changed.connect(self._threads_changed)
 
-        self.threads_page.request_apply.connect(self._threads_changed)
-        self.threads_page.request_pause.connect(self.pause_test)
-        self.threads_page.request_stop.connect(self.stop_test)
-
-        self.history_page.request_report.connect(self.generate_report)
-
-        self.servers_page.request_use.connect(self._use_server)
-        self.servers_page.request_check.connect(self._check_server)
-        self.servers_page.request_auto_best.connect(self._auto_best)
-
-        self.settings_page.settings_saved.connect(self._save_settings)
-        self.settings_page.probe_requested.connect(self._probe_url)
-
         self.switch_page(0)
-        self.threads_page.reset_rows(self.cfg.default_threads)
+
+    # ---------------- 外观主题 ----------------
+    def _on_theme_pick(self, mode: str) -> None:
+        mode = mode if mode in ("system", "light", "dark") else "system"
+        self.cfg.theme = mode
+        self.cfg.save()
+        if self._running:
+            self.status("测速进行中，结束后自动切换主题")
+            self._theme_pending = True
+            return
+        self._apply_theme(f"{mode}")
+
+    def _watch_system_theme(self) -> None:
+        """系统模式：Windows 深浅色变化后自动跟随。"""
+        if str(getattr(self.cfg, "theme", "system")) != "system":
+            return
+        if self._running or theme.resolve("system") == self._theme_current:
+            return
+        self._apply_theme("system")
+
+    def _apply_theme(self, mode: str) -> None:
+        resolved = theme.set_mode(mode)
+        self._theme_pending = False
+        if resolved == self._theme_current and getattr(self, "_theme_built", False):
+            return
+        self._theme_current = resolved
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(theme.qss())
+            theme.apply_app_palette(app)
+        self.rebuild_ui()
+        theme.apply_title_bar(int(self.winId()))
+
+    def rebuild_ui(self) -> None:
+        """保留配置/数据库/测速引擎，重建中央界面以套用新配色。"""
+        idx = 0
+        if getattr(self, "stack", None) is not None:
+            idx = self.stack.currentIndex()
+        old = self.centralWidget()
+        self.setCentralWidget(None)
+        if old is not None:
+            old.deleteLater()
+        self._theme_built = True
+        self._build_ui()
+        # 新页面要重新挂曲线（pyqtgraph 实例随旧页面一起销毁了）
+        QTimer.singleShot(0, self.speed_page.build_charts)
+        if idx:
+            self.switch_page(idx)
+
+    # ---------------- 页面懒加载 ----------------    @property
+    def threads_page(self):
+        return self._ensure_page(1)
+
+    @property
+    def history_page(self):
+        return self._ensure_page(2)
+
+    @property
+    def servers_page(self):
+        return self._ensure_page(3)
+
+    @property
+    def settings_page(self):
+        return self._ensure_page(4)
+
+    def _make_page(self, idx: int) -> QWidget:
+        if idx == 1:
+            from .page_threads import ThreadsPage
+            p = ThreadsPage(self.cfg.unit)
+            p.request_apply.connect(self._threads_changed)
+            p.request_pause.connect(self.pause_test)
+            p.request_stop.connect(self.stop_test)
+            p.reset_rows(self.cfg.default_threads)
+            p.spin.setValue(self.cfg.default_threads)
+            p.set_unit(self.cfg.unit)
+            return p
+        if idx == 2:
+            from .page_history import HistoryPage
+            p = HistoryPage(self.db, self.cfg.unit)
+            p.request_report.connect(self.generate_report)
+            p.set_unit(self.cfg.unit)
+            return p
+        if idx == 3:
+            from .page_servers import ServersPage
+            p = ServersPage(self.db, self.cfg.unit)
+            p.request_use.connect(self._use_server)
+            p.request_check.connect(self._check_server)
+            p.request_auto_best.connect(self._auto_best)
+            p.set_unit(self.cfg.unit)
+            return p
+        from .page_settings import SettingsPage
+        p = SettingsPage(self.cfg)          # 构造里已改为异步体检，不再阻塞
+        p.settings_saved.connect(self._save_settings)
+        p.gauge_changed.connect(self._apply_gauge_change)
+        p.theme_changed.connect(self._on_theme_pick)
+        p.probe_requested.connect(self._probe_url)
+        return p
+
+    def _ensure_page(self, idx: int) -> QWidget:
+        page = self._pages.get(idx)
+        if page is not None:
+            return page
+        page = self._make_page(idx)
+        self._pages[idx] = page
+        old = self.stack.widget(idx)
+        if old is not None:
+            self.stack.removeWidget(old)
+            old.deleteLater()
+        self.stack.insertWidget(idx, page)
+        return page
 
     def _build_tray(self):
         self.tray: Optional[QSystemTrayIcon] = None
@@ -381,6 +493,7 @@ class MainWindow(QMainWindow):
 
     # ---------------- 页面切换 ----------------
     def switch_page(self, idx: int):
+        self._ensure_page(idx)      # 首次进入才构建该页
         self.stack.setCurrentIndex(idx)
         for i, b in enumerate(self.nav_buttons):
             b.setChecked(i == idx)
@@ -454,10 +567,12 @@ class MainWindow(QMainWindow):
         self.cfg.default_threads = max(1, min(self.cfg.max_threads, int(n)))
         if self.cfg.auto_threads:
             self.cfg.auto_threads = False
-            self.settings_page.cb_auto_threads.setChecked(False)
+            if 4 in self._pages:
+                self._pages[4].cb_auto_threads.setChecked(False)
             self.cfg.save()
         self.speed_page.spin_threads.setValue(self.cfg.default_threads)
-        self.threads_page.spin.setValue(self.cfg.default_threads)
+        if 1 in self._pages:
+            self._pages[1].spin.setValue(self.cfg.default_threads)
         if self._running:
             if self.engine.set_threads(n):
                 self.status(f"已请求将线程数动态调整为 {n}")
@@ -513,6 +628,8 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, result: Dict[str, Any]):
         self._running = False
+        if self._theme_pending:
+            self._apply_theme(str(getattr(self.cfg, "theme", "system")))
         self._last_result = result
         self.speed_page.on_finished(result)
         self.threads_page.set_engine_state("空闲")
@@ -564,8 +681,9 @@ class MainWindow(QMainWindow):
         self.unit_combo.blockSignals(True)
         self.unit_combo.setCurrentText(self.cfg.unit)
         self.unit_combo.blockSignals(False)
-        for p in (self.speed_page, self.threads_page, self.history_page, self.servers_page):
-            p.set_unit(self.cfg.unit)
+        for p in self._pages.values():
+            if hasattr(p, "set_unit"):
+                p.set_unit(self.cfg.unit)
         self.speed_page.spin_threads.blockSignals(True)
         self.speed_page.spin_threads.setValue(self.cfg.default_threads)
         self.speed_page.spin_threads.blockSignals(False)
@@ -574,7 +692,8 @@ class MainWindow(QMainWindow):
         self.speed_page.spin_cap.setValue(self.cfg.data_cap_mb)
         self.speed_page.spin_rounds.setValue(self.cfg.rounds)
         self.speed_page.kv_url.set(self.cfg.speed_url)
-        self.threads_page.spin.setValue(self.cfg.default_threads)
+        if 1 in self._pages:
+            self._pages[1].spin.setValue(self.cfg.default_threads)
         self._set_autostart(self.cfg.auto_start)
         if self.cfg.tray_enabled and self.tray is None:
             self._build_tray()
@@ -589,13 +708,24 @@ class MainWindow(QMainWindow):
             setattr(self.cfg, k, v)
         self.cfg.clamp()
         self.apply_settings_to_app()
+        if theme.resolve(str(getattr(self.cfg, "theme", "system"))) != self._theme_current:
+            self._apply_theme(str(self.cfg.theme))
         self.status("设置已保存并生效", ok=True)
+
+    def _apply_gauge_change(self, data: Dict[str, Any]):
+        """仪表盘选项：改一项就立即存盘并刷新仪表盘，无需点“保存设置”。"""
+        for k, v in data.items():
+            setattr(self.cfg, k, v)
+        self.cfg.clamp()
+        self.cfg.save()
+        self.speed_page._apply_gauge_cfg()
 
     def _change_unit(self, unit: str):
         self.cfg.unit = unit
         self.cfg.save()
-        for p in (self.speed_page, self.threads_page, self.history_page, self.servers_page):
-            p.set_unit(unit)
+        for p in self._pages.values():
+            if hasattr(p, "set_unit"):
+                p.set_unit(unit)
         self.status(f"速度单位已切换为 {unit}")
 
     def _set_autostart(self, enabled: bool):
@@ -629,9 +759,11 @@ class MainWindow(QMainWindow):
         if s.get("upload"):
             self.cfg.upload_url = s["upload"]
         self.cfg.save()
-        self.settings_page.ed_speed.setText(self.cfg.speed_url)
-        self.settings_page.ed_down.setText(self.cfg.download_url)
-        self.settings_page.ed_up.setText(self.cfg.upload_url)
+        if 4 in self._pages:
+            sp = self._pages[4]
+            sp.ed_speed.setText(self.cfg.speed_url)
+            sp.ed_down.setText(self.cfg.download_url)
+            sp.ed_up.setText(self.cfg.upload_url)
         self.speed_page.kv_url.set(self.cfg.speed_url)
         self.status(f"已切换到服务器：{s.get('name')}")
         self.probe_current()
@@ -669,7 +801,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "提示", "暂无测速结果，请先完成一次测速")
             return
         try:
-            env = netinfo.environment_summary()
+            env = netinfo.cached_summary() or netinfo.fast_summary()
             out = Path.home() / "Desktop" / f"NET_SPEED_PRO_报告_{time.strftime('%Y%m%d_%H%M%S')}.html"
             path = build_html_report(result, env, self.cfg.unit, out)
             os.startfile(str(path))  # noqa: S606

@@ -34,9 +34,15 @@ import androidx.compose.ui.unit.sp
 import com.netspeedpro.app.core.TestConfig
 import com.netspeedpro.app.core.Units
 import com.netspeedpro.app.ui.theme.NspColors
+import com.netspeedpro.app.ui.theme.NspThemeMode
 
 @Composable
-fun SettingsScreen(cfg: TestConfig, onSave: (TestConfig) -> Unit) {
+fun SettingsScreen(
+    cfg: TestConfig,
+    themeMode: String = NspThemeMode.SYSTEM,
+    onThemeMode: (String) -> Unit = {},
+    onSave: (TestConfig) -> Unit
+) {
     var url by remember(cfg) { mutableStateOf(cfg.url) }
     var dlUrl by remember(cfg) { mutableStateOf(cfg.downloadUrl) }
     var ulUrl by remember(cfg) { mutableStateOf(cfg.uploadUrl) }
@@ -107,6 +113,28 @@ fun SettingsScreen(cfg: TestConfig, onSave: (TestConfig) -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
+        Text("外观主题", fontSize = 10.sp, color = NspColors.Dim)
+        Text("跟随系统时，随 Android 深色/浅色自动切换", fontSize = 9.sp, color = NspColors.Dim)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                NspThemeMode.SYSTEM to "跟随系统",
+                NspThemeMode.LIGHT to "浅色",
+                NspThemeMode.DARK to "深色"
+            ).forEach { (mode, label) ->
+                val sel = themeMode == mode
+                Button(
+                    onClick = { onThemeMode(mode) },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (sel) NspColors.Cyan.copy(alpha = 0.18f) else NspColors.Panel2,
+                        contentColor = if (sel) NspColors.Cyan else NspColors.Dim
+                    )
+                ) { Text(label, fontSize = 11.sp) }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
         Button(
             onClick = {
                 onSave(
@@ -128,7 +156,7 @@ fun SettingsScreen(cfg: TestConfig, onSave: (TestConfig) -> Unit) {
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = NspColors.Cyan,
-                contentColor = Color(0xFF04121C)
+                contentColor = NspColors.OnAccent
             )
         ) { Text("保存设置", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
 

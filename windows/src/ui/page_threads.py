@@ -29,16 +29,6 @@ class ThreadsPage(QWidget):
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(12)
 
-        head = QHBoxLayout()
-        title = QLabel("线程管理中心")
-        title.setObjectName("H1")
-        head.addWidget(title)
-        head.addStretch(1)
-        self.lbl_engine = QLabel("引擎：空闲")
-        self.lbl_engine.setObjectName("Muted")
-        head.addWidget(self.lbl_engine)
-        root.addLayout(head)
-
         tiles = QHBoxLayout()
         tiles.setSpacing(10)
         self.t_total = Tile("线程总数", "0", "", theme.CYAN)
@@ -51,7 +41,10 @@ class ThreadsPage(QWidget):
             tiles.addWidget(t)
         root.addLayout(tiles)
 
-        bar = Card("动态调整", "测速过程中可实时增减并发线程")
+        bar = Card("动态调整", "")
+        self.lbl_engine = QLabel("引擎：空闲")
+        self.lbl_engine.setObjectName("Muted")
+        bar.head.insertWidget(bar.head.count() - 1, self.lbl_engine)
         row = QHBoxLayout()
         row.setSpacing(10)
         row.addWidget(QLabel("线程数"))

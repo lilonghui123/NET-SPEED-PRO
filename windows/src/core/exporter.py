@@ -6,14 +6,16 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
-
 from .units import fmt_bytes, fmt_speed, bps_to
+
+# openpyxl 只在真正导出 Excel 时才需要（import 一次约 0.3–0.5 秒），
+# 放到函数内部做延迟导入，避免拖慢程序启动。
 
 
 def export_excel(rows: List[Dict[str, Any]], path: Path, unit: str = "Mbps") -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
     wb = Workbook()
     ws = wb.active
     ws.title = "测速历史"

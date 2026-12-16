@@ -124,7 +124,7 @@ class StatusPill(QWidget):
         self.label.setStyleSheet(f"color:{color}; font-size:12px; font-weight:600;")
         lay.addWidget(self.dot)
         lay.addWidget(self.label)
-        self.setStyleSheet(f"background:rgba(255,255,255,0.03);border:1px solid {theme.BORDER};"
+        self.setStyleSheet(f"background:{theme.TILE_SOFT};border:1px solid {theme.BORDER};"
                            f"border-radius:12px;")
 
     def set_state(self, text: str, color: str):

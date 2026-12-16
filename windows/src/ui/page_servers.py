@@ -75,11 +75,6 @@ class ServersPage(QWidget):
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(12)
 
-        head = QHBoxLayout()
-        title = QLabel("测速服务器管理")
-        title.setObjectName("H1")
-        head.addWidget(title)
-        head.addStretch(1)
         self.btn_add = QPushButton("新增服务器")
         self.btn_add.setObjectName("Ghost")
         self.btn_add.clicked.connect(self.add)
@@ -89,12 +84,11 @@ class ServersPage(QWidget):
         self.btn_del = QPushButton("删除")
         self.btn_del.setObjectName("Ghost")
         self.btn_del.clicked.connect(self.delete)
-        head.addWidget(self.btn_add)
-        head.addWidget(self.btn_edit)
-        head.addWidget(self.btn_del)
-        root.addLayout(head)
 
         card = Card("服务器列表", "选择一行后可检测、启用或删除")
+        for w in (self.btn_add, self.btn_edit, self.btn_del):
+            w.setParent(card)
+            card.head.insertWidget(card.head.count() - 1, w)
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.verticalHeader().setVisible(False)

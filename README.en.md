@@ -1,6 +1,6 @@
 # NET SPEED PRO
 
-A network speed test tool for two platforms: **Windows desktop · Android app** — one algorithm, one unit convention, one data format.
+A network speed test tool for two platforms: **Windows desktop · Android app** — one algorithm, one unit convention, one data format, plus **light / dark / follow-system** theming on both.
 
 [中文](README.md) | **English**
 
@@ -16,7 +16,7 @@ A network speed test tool for two platforms: **Windows desktop · Android app** 
 | Minimum OS | Windows 10 | Android 10 (API 29) |
 | Deliverable | `NET_SPEED_PRO_V1.0_Setup.exe` (custom installer wizard, installs to `D:\NET SPEED PRO V1.0`) | `NET_SPEED_PRO.apk` (signed, installs directly) |
 | Verified | Packaged, installed, tested on the installed build | Tested on emulator and on a real phone |
-| UI | Dashboard / Threads / History / Servers / Settings | Four tabs, portrait-first mobile layout |
+| UI | Dashboard / Threads / History / Servers / Settings, light or dark | Four tabs, portrait-first, light or dark |
 
 ## Features
 
@@ -28,6 +28,23 @@ A network speed test tool for two platforms: **Windows desktop · Android app** 
 - **Control**: start / pause / resume / stop, with paused time excluded from the average.
 - **Multiple servers**: several built-in test endpoints with automatic selection, and a custom URL in settings.
 - **Units**: Mbps / MB/s / KB/s, computed identically on both platforms.
+- **Light mode**: follow system / light / dark, switches instantly, the choice persists; dark keeps the original v1.0 colours.
+
+## Theming
+
+Both apps offer three modes: **follow system** (default), **light** and **dark**. Manual switching applies immediately with no restart; in follow-system mode the app tracks the OS setting — Windows polls the `AppsUseLightTheme` registry value every 5 seconds, Android follows the system night mode and recreates the UI.
+
+The palettes are more than an inversion: gauge ticks, track, progress-arc gradient, the big value, the mini metric tiles, the window title bar (Windows) and the status/navigation bar icons (Android) all follow the theme. Dark mode is byte-for-byte the v1.0 look.
+
+Windows, light (speed / settings / history):
+
+![Windows light speed page](screenshots/windows/theme_light_speed.png)
+![Windows light settings page](screenshots/windows/theme_light_settings.png)
+![Windows light history page](screenshots/windows/theme_light_history.png)
+
+Android, light and dark (Redmi K20 Pro, Android 13):
+
+<img src="screenshots/android/n01_theme_light_home.png" width="260" alt="Android light speed page" /> <img src="screenshots/android/n03_theme_light_result.png" width="260" alt="Android light test result" /> <img src="screenshots/android/n06_theme_dark_home.png" width="260" alt="Android dark speed page" />
 
 ## How the measurement works (same on both)
 
@@ -57,6 +74,8 @@ Windows (installed build, gigabit wired, 16 threads):
 Android (MuMu emulator, 18.2 s run): 467.7 / 601.1 Mbps down, 37.05 / 60.22 Mbps up, 25 ms ping, 14.1 ms jitter, 0% loss.
 
 Android (Redmi K90 Pro Max, WiFi, 16 threads): 97.70 MB/s (~782 Mbps) down, 8.76 MB/s up, 55 ms ping, 0% loss.
+
+Android (Redmi K20 Pro, Android 13, WiFi 5 GHz, 16 threads, light theme): 385.4 Mbps down (peak 416.3), 58.91 Mbps up (peak 88.47), 34 ms ping, 1.6 ms jitter, 0% loss, 18.8 s per run.
 
 ![Windows in progress](screenshots/windows/06_live_download.png)
 

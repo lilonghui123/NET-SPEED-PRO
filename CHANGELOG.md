@@ -3,6 +3,26 @@
 所有历史版本保留，不覆盖、不删除。旧版本可在 Releases 与 git 历史中取回。
 All versions are kept; nothing is overwritten or deleted. Older builds stay available in Releases and in git history.
 
+## v1.1 — 2026-12-16 · 浅色模式 / Light mode
+
+**中文**
+
+- 两端新增浅色模式，三档可选：跟随系统（默认）/ 浅色 / 深色，手动切换即时生效，选择持久化，重启保持。深色配色与 v1.0 完全一致。
+- 主题联动到自绘部分，而不只是换底色：仪表盘刻度 / 轨道 / 进度弧渐变 / 中央数值 / 迷你指标块、Windows 窗口标题栏与 Fusion 调色板、Android 状态栏与导航栏底色及图标颜色都随主题切换。
+- Windows：`windows/src/ui/theme.py` 拆为 `DARK` / `LIGHT` 双调色板 + `set_mode(system|light|dark)`，QSS 里写死的深色值全部提为变量；设置页新增「外观」卡片；系统模式每 5 秒比对注册表 `AppsUseLightTheme`；切换采用「保留配置与引擎、重建中央界面」，曲线自动重新挂载，测速中切换会延后到本轮结束。
+- Android：`ui/theme/Theme.kt` 改为双调色板 + 可变状态，`NspColors.XXX` 的 80 多处引用无需改动即随主题重组；新增 `res/values-night`；设置页新增「外观主题」三按钮；状态栏 / 导航栏底色与图标随主题同步。
+- 真机复测（Redmi K20 Pro / Android 13）：修复系统为浅色、App 手动切深色时状态栏残留浅色底、白色图标看不清的问题；实跑 385.4 Mbps 下载 / 58.91 Mbps 上传 / 34 ms Ping / 1.6 ms Jitter / 0% 丢包。签名不变，可直接覆盖安装。
+- 文档：README 与 README.en 同步补充主题章节与浅色 / 深色截图，`docs/交付说明.md` 新增第八章。
+
+**English**
+
+- Light mode on both platforms with three modes: follow system (default) / light / dark. Manual switching applies instantly, the choice persists across restarts, and dark mode is unchanged from v1.0.
+- The theme reaches the custom-drawn parts, not just the background: gauge ticks, track, progress-arc gradient, the big value and the mini metric tiles, the Windows title bar and Fusion palette, and the Android status/navigation bar colours and icon tint all follow the theme.
+- Windows: `windows/src/ui/theme.py` split into `DARK` / `LIGHT` palettes plus `set_mode(system|light|dark)`; hard-coded dark values in the QSS became variables. A new “Appearance” card lives in Settings, follow-system polls `AppsUseLightTheme` every 5 s, and switching rebuilds the central widget while keeping config, history and engine state — charts remount automatically, and a switch during a run is deferred to the end of the run.
+- Android: `ui/theme/Theme.kt` now holds two palettes behind observable state, so the 80+ existing `NspColors.XXX` references recompose without edits; added `res/values-night`; a new “Appearance” row of three buttons in Settings; status/navigation bar colour and icon tint follow the theme.
+- Re-tested on a Redmi K20 Pro (Android 13): fixed a light strip behind the status bar when forcing dark mode on a light system; a real run measured 385.4 Mbps down / 58.91 Mbps up / 34 ms ping / 1.6 ms jitter / 0% loss. Same signing key, upgrades in place.
+- Docs: README and README.en gained a theming section with light/dark screenshots; `docs/交付说明.md` has a new chapter 8.
+
 ## v1.0.2 — 2026-12-06
 
 **中文**

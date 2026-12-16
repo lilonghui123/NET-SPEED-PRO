@@ -54,12 +54,20 @@ def main() -> int:
     app.setOrganizationName("NetSpeedPro")
     app.setStyle("Fusion")
     app.setFont(QFont("Microsoft YaHei UI", 9))
+
+    # 主题：按 config.json 的 theme（system / light / dark）先定色，再建窗口
+    from core.config import Config
+    try:
+        theme.set_mode(str(getattr(Config.load(), "theme", "system")))
+    except Exception:  # noqa: BLE001
+        theme.set_mode("system")
     app.setStyleSheet(theme.qss())
+    theme.apply_app_palette(app)
 
     win = MainWindow()
     win.show()
     try:
-        theme.enable_dark_title_bar(int(win.winId()))
+        theme.apply_title_bar(int(win.winId()))
     except Exception:  # noqa: BLE001
         pass
     return app.exec()

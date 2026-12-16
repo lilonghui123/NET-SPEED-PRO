@@ -275,7 +275,7 @@ fun DashboardScreen(
                     .height(50.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (st.running && !st.paused) NspColors.Warn else NspColors.Cyan,
-                    contentColor = Color(0xFF04121C)
+                    contentColor = NspColors.OnAccent
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {

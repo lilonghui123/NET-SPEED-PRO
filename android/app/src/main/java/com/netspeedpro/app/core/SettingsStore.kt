@@ -15,9 +15,21 @@ object SettingsStore {
     private const val K_CAP = "cap_mb"
     private const val K_UNIT = "unit"
     private const val K_AUTO = "auto_threads"
+    private const val K_THEME = "theme_mode"
 
     private fun sp(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** 主题模式：system（跟随系统）/ light（浅色）/ dark（深色） */
+    fun themeMode(ctx: Context): String {
+        val v = sp(ctx).getString(K_THEME, "system") ?: "system"
+        return if (v in setOf("system", "light", "dark")) v else "system"
+    }
+
+    fun setThemeMode(ctx: Context, mode: String) {
+        val v = if (mode in setOf("system", "light", "dark")) mode else "system"
+        sp(ctx).edit().putString(K_THEME, v).apply()
+    }
 
     fun load(ctx: Context): TestConfig {
         val p = sp(ctx)

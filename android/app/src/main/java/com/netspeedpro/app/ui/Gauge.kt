@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -51,7 +52,7 @@ fun SpeedGauge(
             // 外圈刻度
             val tickPaint = Paint().apply {
                 isAntiAlias = true
-                color = android.graphics.Color.argb(90, 126, 144, 172)
+                color = NspColors.Tick.copy(alpha = 0.45f).toArgb()
                 strokeWidth = 2f
                 strokeCap = Paint.Cap.ROUND
             }
@@ -68,7 +69,7 @@ fun SpeedGauge(
 
             // 轨道
             drawArc(
-                color = Color(0xFF16233A),
+                color = NspColors.Track,
                 startAngle = startAngle,
                 sweepAngle = sweepTotal,
                 useCenter = false,
@@ -82,8 +83,8 @@ fun SpeedGauge(
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(
-                            Color(0xFF2D7BFF), Color(0xFF00E5FF),
-                            Color(0xFF6FF7FF), Color(0xFF2D7BFF)
+                            NspColors.Blue, NspColors.Cyan,
+                            NspColors.AccentSoft, NspColors.Blue
                         ),
                         center = Offset(cx, cy)
                     ),
@@ -98,14 +99,14 @@ fun SpeedGauge(
                 val a = Math.toRadians((startAngle + sweepTotal * ratio).toDouble())
                 val px = cx + (cos(a) * radius).toFloat()
                 val py = cy + (sin(a) * radius).toFloat()
-                drawCircle(Color(0xFF00E5FF), radius = stroke * 0.42f, center = Offset(px, py))
-                drawCircle(Color(0x5500E5FF), radius = stroke * 0.9f, center = Offset(px, py))
+                drawCircle(NspColors.Cyan, radius = stroke * 0.42f, center = Offset(px, py))
+                drawCircle(NspColors.Cyan.copy(alpha = 0.33f), radius = stroke * 0.9f, center = Offset(px, py))
             }
 
             // 最小/最大刻度文字
             val labelPaint = Paint().apply {
                 isAntiAlias = true
-                color = android.graphics.Color.argb(150, 126, 144, 172)
+                color = NspColors.Tick.copy(alpha = 0.75f).toArgb()
                 textSize = radius * 0.115f
                 textAlign = Paint.Align.CENTER
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
@@ -138,7 +139,7 @@ fun SpeedGauge(
 
             val valuePaint = Paint(measure).apply {
                 isAntiAlias = true
-                color = android.graphics.Color.parseColor("#00E5FF")
+                color = NspColors.Cyan.toArgb()
                 textSize = valueSize
                 textAlign = Paint.Align.CENTER
             }
@@ -159,13 +160,13 @@ fun SpeedGauge(
             val unitSize = radius * 0.145f
             val unitPaint = Paint().apply {
                 isAntiAlias = true
-                color = android.graphics.Color.argb(200, 126, 144, 172)
+                color = NspColors.Tick.copy(alpha = 0.9f).toArgb()
                 textSize = unitSize
                 textAlign = Paint.Align.CENTER
             }
             val labelPaint2 = Paint().apply {
                 isAntiAlias = true
-                color = android.graphics.Color.argb(200, 126, 144, 172)
+                color = NspColors.Tick.copy(alpha = 0.9f).toArgb()
                 textSize = labelSize
                 textAlign = Paint.Align.CENTER
             }
@@ -177,7 +178,7 @@ fun SpeedGauge(
             val subSize = radius * 0.13f
             val subPaint = Paint().apply {
                 isAntiAlias = true
-                color = android.graphics.Color.argb(190, 220, 231, 245)
+                color = NspColors.Text.copy(alpha = 0.8f).toArgb()
                 textSize = subSize
                 textAlign = Paint.Align.CENTER
             }

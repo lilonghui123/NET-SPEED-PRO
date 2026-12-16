@@ -1,6 +1,6 @@
 # NET SPEED PRO
 
-双端网络测速工具：**Windows 桌面版 · Android APP**，同一套测速算法、同一套单位口径、同一套数据格式。
+双端网络测速工具：**Windows 桌面版 · Android APP**，同一套测速算法、同一套单位口径、同一套数据格式，同时提供**浅色 / 深色 / 跟随系统**三档界面主题。
 
 **中文** | [English](README.en.md)
 
@@ -16,7 +16,7 @@
 | 最低系统 | Windows 10 | Android 10（API 29） |
 | 交付物 | `NET_SPEED_PRO_V1.0_Setup.exe`（自研安装向导，装到 `D:\NET SPEED PRO V1.0`） | `NET_SPEED_PRO.apk`（已签名，可直接装） |
 | 验证状态 | 已打包安装，安装版实测通过 | 模拟器 + 真机实测通过 |
-| 界面 | 仪表盘 + 线程管理 + 历史 + 服务器 + 设置五页 | 四页底部导航，手机竖屏优先 |
+| 界面 | 仪表盘 + 线程管理 + 历史 + 服务器 + 设置五页，浅色 / 深色 | 四页底部导航，手机竖屏优先，浅色 / 深色 |
 
 ## 功能
 
@@ -28,6 +28,23 @@
 - **控制**：开始 / 暂停 / 继续 / 停止，暂停期间不计入平均速度。
 - **多服务器**：内置多台测速源，可自动选优，也可在设置里换地址。
 - **单位切换**：Mbps / MB/s / KB/s 三档，两端算法完全一致。
+- **浅色模式**：跟随系统 / 浅色 / 深色三档，手动切换即时生效，选择持久化；深色保留 v1.0 原配色。
+
+## 界面主题
+
+两端都支持三档主题：**跟随系统**（默认）、**浅色**、**深色**。手动切换立即生效，不需要重启；跟随系统时会监听操作系统的深浅色设置自动换色——Windows 每 5 秒比对一次注册表 `AppsUseLightTheme`，Android 跟随系统夜间模式重建界面。
+
+配色不是简单反转：仪表盘刻度、轨道、进度弧渐变、中央数值、迷你指标块、窗口标题栏（Windows）、状态栏与导航栏图标（Android）都随主题走；深色配色与 v1.0 完全一致。
+
+Windows 浅色（测速页 / 设置页 / 历史页）：
+
+![Windows 浅色测速页](screenshots/windows/theme_light_speed.png)
+![Windows 浅色设置页](screenshots/windows/theme_light_settings.png)
+![Windows 浅色历史页](screenshots/windows/theme_light_history.png)
+
+Android 浅色（真机 Redmi K20 Pro / Android 13）与深色：
+
+<img src="screenshots/android/n01_theme_light_home.png" width="260" alt="Android 浅色测速页" /> <img src="screenshots/android/n03_theme_light_result.png" width="260" alt="Android 浅色测速结果" /> <img src="screenshots/android/n06_theme_dark_home.png" width="260" alt="Android 深色测速页" />
 
 ## 测速算法（两端同一套）
 
@@ -57,6 +74,8 @@ Windows（安装版，千兆有线，16 线程）：
 Android（MuMu 模拟器，18.2 s 一轮）：467.7 / 601.1 Mbps 下载，37.05 / 60.22 Mbps 上传，25 ms / 14.1 ms / 0%。
 
 Android（Redmi K90 Pro Max 真机，WiFi，16 线程）：97.70 MB/s（约 782 Mbps）下载，8.76 MB/s 上传，55 ms Ping，0% 丢包。
+
+Android（Redmi K20 Pro 真机，Android 13，WiFi 5GHz，16 线程，浅色主题）：385.4 Mbps 下载（峰值 416.3），58.91 Mbps 上传（峰值 88.47），Ping 34 ms，Jitter 1.6 ms，丢包 0%，18.8 s 一轮。
 
 ![Windows 测速中](screenshots/windows/06_live_download.png)
 

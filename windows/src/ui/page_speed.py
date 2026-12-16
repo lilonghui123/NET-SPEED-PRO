@@ -11,9 +11,11 @@ from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QLabel, QPla
 from core.config import Config
 from core.units import bps_to, fmt_bytes, fmt_speed
 from . import theme
-from .charts import LatencyChart, SpeedChart
 from .gauge import SpeedGauge
 from .widgets import Card, KeyValueRow, Tile, hline
+
+# 注意：charts（pyqtgraph）改为首帧之后在 build_charts() 里延迟导入，
+# 冷启动可少等约 0.8 秒；在此之前 speed_chart / lat_chart 为 None。
 
 THREAD_PRESETS = [1, 2, 4, 8, 16, 32, 64]
 
@@ -56,6 +58,7 @@ class SpeedPage(QWidget):
         gcard.setFixedWidth(540)
         gcard._outer.setContentsMargins(8, 8, 8, 8)
         self.gauge = SpeedGauge()
+        self._apply_gauge_cfg()
         gcard.add(self.gauge)
 
         self.server_line = QLabel("测速服务器：未检测")
@@ -193,16 +196,27 @@ class SpeedPage(QWidget):
         top.addLayout(right, 1)
         root.addLayout(top, 3)
 
-        # ---------- 底部曲线 ----------
+        # ---------- 底部曲线（首帧后再建，启动不必等 pyqtgraph） ----------
+        self.speed_chart = None
+        self.lat_chart = None
+
         charts = QHBoxLayout()
         charts.setSpacing(12)
         c1 = Card("实时速度曲线", "下载 / 上传 · 最近 60 秒")
-        self.speed_chart = SpeedChart()
-        c1.add(self.speed_chart)
+        self._chart_slot = QVBoxLayout()
+        self._chart_slot.setContentsMargins(0, 0, 0, 0)
+        self._chart_ph = QLabel("曲线加载中…")
+        self._chart_ph.setObjectName("Muted")
+        self._chart_slot.addWidget(self._chart_ph)
+        c1.body.addLayout(self._chart_slot)
 
         c2 = Card("延迟与抖动", "实时 Ping / Jitter")
-        self.lat_chart = LatencyChart()
-        c2.add(self.lat_chart)
+        self._lat_slot = QVBoxLayout()
+        self._lat_slot.setContentsMargins(0, 0, 0, 0)
+        self._lat_ph = QLabel("曲线加载中…")
+        self._lat_ph.setObjectName("Muted")
+        self._lat_slot.addWidget(self._lat_ph)
+        c2.body.addLayout(self._lat_slot)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(400)
@@ -221,6 +235,20 @@ class SpeedPage(QWidget):
         self.btn_stop.clicked.connect(self.request_stop.emit)
 
     # ---------------- 交互 ----------------
+    def build_charts(self):
+        """首帧之后再加载 pyqtgraph 并挂上曲线，避免拖慢窗口出现。"""
+        if self.speed_chart is not None:
+            return
+        from .charts import LatencyChart, SpeedChart
+        self.speed_chart = SpeedChart()
+        self.lat_chart = LatencyChart()
+        for ph, slot, chart in ((self._chart_ph, self._chart_slot, self.speed_chart),
+                                (self._lat_ph, self._lat_slot, self.lat_chart)):
+            slot.removeWidget(ph)
+            ph.hide()
+            ph.deleteLater()
+            slot.addWidget(chart)
+
     def _choose_threads(self, n: int):
         self.spin_threads.blockSignals(True)
         self.spin_threads.setValue(n)
@@ -248,8 +276,19 @@ class SpeedPage(QWidget):
     def set_unit(self, unit: str):
         self.apply_unit(unit)
 
+    def _apply_gauge_cfg(self):
+        """把设置页里的仪表盘自定义项同步给仪表盘。"""
+        g = getattr(self, "gauge", None)
+        if g is None:
+            return
+        g.apply_cfg(getattr(self.cfg, "gauge_scale_max", 0),
+                    getattr(self.cfg, "gauge_show_sub", True),
+                    getattr(self.cfg, "gauge_metrics", "threads,ping,jitter,loss"),
+                    getattr(self.cfg, "gauge_metric_rows", 1))
+
     def apply_unit(self, unit: str):
         self.unit = unit
+        self._apply_gauge_cfg()
         self.gauge.set_unit(unit)
         for t in (self.t_dl, self.t_ul, self.t_dl_avg, self.t_dl_max, self.t_ul_avg, self.t_ul_max):
             t.set(t.val.text(), unit)
@@ -277,7 +316,8 @@ class SpeedPage(QWidget):
         self.ping = self.jitter = self.loss = 0.0
         self.progress = 0.0
         self.gauge.reset()
-        self.speed_chart.clear_data()
+        if self.speed_chart is not None:
+            self.speed_chart.clear_data()
         for t in (self.t_dl, self.t_ul, self.t_dl_avg, self.t_dl_max, self.t_ul_avg, self.t_ul_max):
             t.set("0.00", self.unit)
         self.t_ping.set("0", "ms")
@@ -323,7 +363,8 @@ class SpeedPage(QWidget):
         self.gauge.ping = self.ping
         self.gauge.jitter = self.jitter
         self.gauge.loss = self.loss
-        self.lat_chart.push(self.ping, self.jitter)
+        if self.lat_chart is not None:
+            self.lat_chart.push(self.ping, self.jitter)
         self.add_log(f"延迟 {self.ping:.1f} ms · 抖动 {self.jitter:.1f} ms · 丢包 {self.loss:.1f}%")
 
     def on_sample(self, s: Dict[str, Any]):
@@ -358,7 +399,8 @@ class SpeedPage(QWidget):
 
         dl_unit = bps_to(self.cur_dl, self.unit) if phase == "download" else 0.0
         ul_unit = bps_to(self.cur_ul, self.unit) if phase == "upload" else 0.0
-        self.speed_chart.push(dl_unit, ul_unit)
+        if self.speed_chart is not None:
+            self.speed_chart.push(dl_unit, ul_unit)
 
     def on_finished(self, result: Dict[str, Any]):
         self.last_result = result

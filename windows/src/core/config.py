@@ -85,8 +85,15 @@ class Config:
     test_upload: bool = True
     history_limit: int = 1000
     last_server: str = "网易 CDN (短链解析)"
+    theme: str = "system"                # system=跟随系统 / light=浅色 / dark=深色
 
     servers: List[Dict[str, Any]] = field(default_factory=lambda: [dict(s) for s in DEFAULT_SERVERS])
+
+    # ---------- 仪表盘 ----------
+    gauge_scale_max: int = 0                  # 0=自动跟随峰值；>0 固定刻度上限（当前速度单位）
+    gauge_show_sub: bool = True               # 中央显示反方向速度
+    gauge_metrics: str = "threads,ping,jitter,loss"   # 迷你指标的显示项与顺序
+    gauge_metric_rows: int = 1                # 1=单行等分；2=两行 2×2
 
     # ---------------- 持久化 ----------------
     @staticmethod
@@ -128,3 +135,9 @@ class Config:
         self.read_timeout = max(5, min(180, int(self.read_timeout)))
         if self.unit not in ("Mbps", "MB/s", "KB/s"):
             self.unit = "Mbps"
+        self.gauge_scale_max = max(0, min(100000, int(self.gauge_scale_max)))
+        if self.theme not in ("system", "light", "dark"):
+            self.theme = "system"
+        self.gauge_metric_rows = 2 if int(self.gauge_metric_rows) == 2 else 1
+        keys = [k for k in str(self.gauge_metrics).split(",") if k in ("threads", "ping", "jitter", "loss")]
+        self.gauge_metrics = ",".join(dict.fromkeys(keys))

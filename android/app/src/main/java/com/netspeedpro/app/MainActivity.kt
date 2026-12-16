@@ -33,10 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.netspeedpro.app.core.HistoryDb
 import com.netspeedpro.app.core.SettingsStore
 import com.netspeedpro.app.core.SpeedEngine
@@ -64,14 +66,41 @@ class MainActivity : ComponentActivity() {
         ) {
             notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        setContent { NspTheme { AppRoot() } }
+        setContent {
+            var themeMode by remember { mutableStateOf(SettingsStore.themeMode(this)) }
+            NspTheme(themeMode) {
+                // 系统栏底色与图标随主题走：手动切深色时窗口底色也要跟着变，
+                // 否则系统仍是浅色时状态栏会留一条浅色底 + 白图标看不清
+                LaunchedEffect(NspColors.isDark) {
+                    val dark = NspColors.isDark
+                    val bg = NspColors.Bg.toArgb()
+                    runCatching {
+                        window.decorView.setBackgroundColor(bg)
+                        @Suppress("DEPRECATION")
+                        window.statusBarColor = bg
+                        @Suppress("DEPRECATION")
+                        window.navigationBarColor = bg
+                        val c = WindowCompat.getInsetsController(window, window.decorView)
+                        c.isAppearanceLightStatusBars = !dark
+                        c.isAppearanceLightNavigationBars = !dark
+                    }
+                }
+                AppRoot(
+                    themeMode = themeMode,
+                    onThemeMode = {
+                        themeMode = it
+                        SettingsStore.setThemeMode(this, it)
+                    }
+                )
+            }
+        }
     }
 }
 
 private enum class Tab { Speed, Threads, History, Settings }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(themeMode: String, onThemeMode: (String) -> Unit) {
     val ctx = LocalContext.current
     val st by SpeedEngine.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.Speed) }
@@ -146,7 +175,11 @@ private fun AppRoot() {
                     }
                 )
 
-                Tab.Settings -> SettingsScreen(cfg) { newCfg ->
+                Tab.Settings -> SettingsScreen(
+                    cfg,
+                    themeMode = themeMode,
+                    onThemeMode = onThemeMode
+                ) { newCfg ->
                     val safe: TestConfig = newCfg
                     cfg = safe
                     SettingsStore.save(ctx, safe)
