@@ -1,6 +1,6 @@
 # NET SPEED PRO
 
-A network speed test tool for two platforms: **Windows desktop · Android app** — one algorithm, one unit convention, one data format, plus **light / dark / follow-system** theming on both.
+A network speed test tool for two platforms: **Windows desktop · Android app** — one algorithm, one unit convention, one data format, plus **light / dark / follow-system** theming and a standalone **GB-scale stress test** on both.
 
 [中文](README.md) | **English**
 
@@ -16,7 +16,7 @@ A network speed test tool for two platforms: **Windows desktop · Android app** 
 | Minimum OS | Windows 10 | Android 10 (API 29) |
 | Deliverable | `NET_SPEED_PRO_V1.0_Setup.exe` (custom installer wizard, installs to `D:\NET SPEED PRO V1.0`) | `NET_SPEED_PRO.apk` (signed, installs directly) |
 | Verified | Packaged, installed, tested on the installed build | Tested on emulator and on a real phone |
-| UI | Dashboard / Threads / History / Servers / Settings, light or dark | Four tabs, portrait-first, light or dark |
+| UI | Dashboard / Stress test / Threads / History / Servers / Settings, light or dark | Five tabs (including stress test), portrait-first, light or dark |
 
 ## Features
 
@@ -29,6 +29,7 @@ A network speed test tool for two platforms: **Windows desktop · Android app** 
 - **Multiple servers**: several built-in test endpoints with automatic selection, and a custom URL in settings.
 - **Units**: Mbps / MB/s / KB/s, computed identically on both platforms.
 - **Light mode**: follow system / light / dark, switches instantly, the choice persists; dark keeps the original v1.0 colours.
+- **Stress test**: a dedicated page where the data cap is set in **GB** (1 / 2 / 5 / 10 GB, custom 0.5–12 GB) and the duration cap in **seconds** (60 / 300 / 600 / 1800 s, custom 30–7200 s), ending on whichever limit hits first while pushing real traffic.
 
 ## Theming
 
@@ -45,6 +46,34 @@ Windows, light (speed / settings / history):
 Android, light and dark (Redmi K20 Pro, Android 13):
 
 <img src="screenshots/android/n01_theme_light_home.png" width="260" alt="Android light speed page" /> <img src="screenshots/android/n03_theme_light_result.png" width="260" alt="Android light test result" /> <img src="screenshots/android/n06_theme_dark_home.png" width="260" alt="Android dark speed page" />
+
+## Stress test (v1.2)
+
+A normal speed test runs for a fixed time and reports speed. The stress test inverts that: **give it a byte cap or a duration cap and it keeps the link saturated until that cap is reached**, so you can see the average, peak and stability under sustained full load.
+
+Identical parameters on both platforms:
+
+| Parameter | Presets | Custom range | Default |
+| --- | --- | --- | --- |
+| Direction | download / upload (one direction per run) | — | download |
+| Data cap | 1 / 2 / 5 / 10 GB | 0.5–12 GB (step 0.5) | 5 GB |
+| Duration cap | 60 / 300 / 600 / 1800 s | 30–7200 s | 300 s |
+| Threads | 4 / 8 / 16 / 32 / 64 (Android keeps 1–64) | same | 16 |
+
+- **First limit wins**: the run ends when the byte cap is reached, the time cap is reached, or you press stop. Two progress bars — bytes and time — advance together.
+- **Can exceed the source file size**: stress downloads wrap the segment queue around, returning to the start of the test file and taking the next segment, so a 12 GB target is genuinely filled instead of idling.
+- **Stored separately**: results go into the same history database and are tagged with `kind`; stress rows carry an amber “压测” badge and also show the bytes uploaded, and CSV export gains a type column.
+- **Android foreground service**: the notification shows “direction speed · sent/cap · elapsed/limit” live and ends with “压测结束”.
+
+Windows stress page (light idle / dark running / dark finished):
+
+![Windows stress page](screenshots/windows/theme_light_stress.png)
+![Windows stress running](screenshots/windows/14_stress_running.png)
+![Windows stress finished](screenshots/windows/15_stress_result.png)
+
+Android stress page (Redmi K20 Pro, 1 GB / 60 s / 8 threads):
+
+<img src="screenshots/android/s01_stress_page.png" width="260" alt="Android stress page" /> <img src="screenshots/android/s04_stress_live.png" width="260" alt="Android stress running" /> <img src="screenshots/android/s05_stress_done.png" width="260" alt="Android stress finished" />
 
 ## How the measurement works (same on both)
 
@@ -76,6 +105,14 @@ Android (MuMu emulator, 18.2 s run): 467.7 / 601.1 Mbps down, 37.05 / 60.22 Mbps
 Android (Redmi K90 Pro Max, WiFi, 16 threads): 97.70 MB/s (~782 Mbps) down, 8.76 MB/s up, 55 ms ping, 0% loss.
 
 Android (Redmi K20 Pro, Android 13, WiFi 5 GHz, 16 threads, light theme): 385.4 Mbps down (peak 416.3), 58.91 Mbps up (peak 88.47), 34 ms ping, 1.6 ms jitter, 0% loss, 18.8 s per run.
+
+Stress test (v1.2, real traffic throughout):
+
+| Platform / settings | Stopped by | Transferred | Avg / peak | Duration |
+| --- | --- | --- | --- | --- |
+| Windows download 0.5 GB / 30 s / 16 threads | byte cap | 512.01 MB | 98.08 MB/s (~785 Mbps) / 113.4 MB/s | 5.2 s |
+| Windows upload 0.5 GB / 30 s / 8 threads | time cap | 184.5 MB | 6.45 MB/s (~51.6 Mbps) / — | 33.7 s |
+| K20 Pro download 1 GB / 60 s / 8 threads | time cap | 588.7 MB | 82.31 / 109.0 Mbps | 61.4 s |
 
 ![Windows in progress](screenshots/windows/06_live_download.png)
 
@@ -120,7 +157,7 @@ Without them the build still succeeds and produces an unsigned APK.
 ## Layout
 
 ```
-windows/      desktop source (core engine / five UI pages / installer wizard)
+windows/      desktop source (core engine / six UI pages / installer wizard)
 android/      Android project (core / foreground service / Compose UI)
 docs/         delivery notes and per-platform install guides
 screenshots/  captured from real runs on Windows and Android
@@ -131,6 +168,7 @@ CHANGELOG.md  version history
 
 - On Chinese OEM Android ROMs, background restrictions can kill the foreground service; allow autostart and background running for long runs.
 - Defaults are 10 s per phase and a 200 MB download cap; a gigabit link finishes in about 20 s. Both are configurable (up to 2048 MB / 60 s).
+- The stress test is one-directional: one run saturates either download or upload. It holds the link busy for the whole cap, and 1 GB of data means about 8 Gb of traffic — watch your mobile plan.
 - Testing depends on public endpoints (NetEase CDN, Cloudflare); when they change, update the URL in settings.
 - Upload throughput on emulators is noticeably lower than on real devices because of NAT networking — that is expected.
 

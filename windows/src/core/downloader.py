@@ -46,12 +46,14 @@ class DownloadTest:
                  on_sample: Callable[[dict], None], on_log: Optional[Callable[[str], None]] = None,
                  connect_timeout: int = 5, read_timeout: int = 15, write_to_disk: bool = True,
                  temp_dir: Optional[str] = None, dynamic: bool = True, file_size: int = 0,
-                 range_supported: bool = True):
+                 range_supported: bool = True, loop_on_end: bool = False):
         self.url = url
         self.threads = max(1, threads)
         self.max_threads = max(self.threads, 64)
         self.duration = float(duration)
         self.cap = int(data_cap_bytes)
+        # 压测用：数据量目标可以大于源文件体积，读到末尾后回绕重新分段
+        self.loop_on_end = bool(loop_on_end)
         self.on_sample = on_sample
         self.on_log = on_log or (lambda m: None)
         self.connect_timeout = connect_timeout
@@ -130,15 +132,20 @@ class DownloadTest:
     # ---------------- 分段任务 ----------------
     def _prepare_segments(self):
         total = self.cap
-        if self.file_size > 0:
+        if self.file_size > 0 and not self.loop_on_end:
             total = min(total, max(1024, self.file_size - 1024))
             max_start = max(0, self.file_size - total - 1024)
+            self._start_offset = random.randint(0, max_start) if max_start > 0 else 0
+        elif self.file_size > 0:
+            # 压测：起点仍在文件内随机，但总目标量不受文件大小限制
+            max_start = max(0, self.file_size - 1024)
             self._start_offset = random.randint(0, max_start) if max_start > 0 else 0
         else:
             self._start_offset = random.randint(0, 64 * 1024 * 1024)
         self._seg_size = int(min(MAX_SEG, max(MIN_SEG, total / max(1, self.threads * 6))))
         self._cursor = self._start_offset
-        self._end_limit = (self._start_offset + total) if self.file_size > 0 else 0
+        self._end_limit = ((self._start_offset + total)
+                           if (self.file_size > 0 and not self.loop_on_end) else 0)
         self._fill_segments(total)
 
     def _fill_segments(self, total_bytes: int):
@@ -147,7 +154,11 @@ class DownloadTest:
         while len(self._segments) < need:
             a = self._cursor
             if self.file_size > 0 and a >= self.file_size - 1:
-                break
+                if self.loop_on_end:
+                    self._cursor = 0
+                    a = 0
+                else:
+                    break
             b = a + self._seg_size - 1
             if self._end_limit:
                 b = min(b, self._end_limit - 1)
@@ -165,7 +176,9 @@ class DownloadTest:
         if self._stop or self._bytes >= self.cap:
             return None
         if self.file_size > 0 and self._cursor >= self.file_size - 1:
-            return None
+            if not self.loop_on_end:
+                return None
+            self._cursor = 0
         self._fill_segments(self.cap)
         return self._segments.popleft() if self._segments else None
 
@@ -427,8 +440,13 @@ async def measure_download_round(url: str, threads: int, duration: float, cap_by
                                  connect_timeout: int = 5, read_timeout: int = 15,
                                  write_to_disk: bool = True, temp_dir: Optional[str] = None,
                                  dynamic: bool = True, probe: Optional[object] = None,
-                                 on_test: Optional[Callable[[object], None]] = None) -> dict:
-    """单轮下载测速：先探测（解析短链/验证 Range），再执行真实并发分段下载。"""
+                                 on_test: Optional[Callable[[object], None]] = None,
+                                 loop_on_end: bool = False) -> dict:
+    """单轮下载测速：先探测（解析短链/验证 Range），再执行真实并发分段下载。
+
+    loop_on_end=True 用于压力测试：数据量目标不再被源文件体积截断，
+    读满文件后回绕重新分段，直到达到 GB 级目标或时间上限。
+    """
     log = on_log or (lambda m: None)
     session = default_session(connect_timeout, read_timeout)
     try:
@@ -445,13 +463,16 @@ async def measure_download_round(url: str, threads: int, duration: float, cap_by
             log("该资源不支持 HTTP Range，多线程分段不可用，将以单连接真实下载测速")
         use_threads = 1 if not info.range_verified else threads
         size = info.content_length
-        cap = min(cap_bytes, size - 1024) if size and size > 2048 else cap_bytes
+        if loop_on_end:
+            cap = cap_bytes
+        else:
+            cap = min(cap_bytes, size - 1024) if size and size > 2048 else cap_bytes
         test = DownloadTest(
             url=info.final_url or url, threads=use_threads, duration=duration,
             data_cap_bytes=cap, on_sample=on_sample, on_log=log,
             connect_timeout=connect_timeout, read_timeout=read_timeout,
             write_to_disk=write_to_disk, temp_dir=temp_dir, dynamic=dynamic,
-            file_size=size, range_supported=info.range_verified)
+            file_size=size, range_supported=info.range_verified, loop_on_end=loop_on_end)
         if on_test:
             on_test(test)
         res = await test.run()

@@ -9,7 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper
 object HistoryDb {
 
     private const val DB_NAME = "netspeedpro.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
     private const val TABLE = "results"
 
     private var helper: Helper? = null
@@ -29,15 +29,18 @@ object HistoryDb {
                     threads INTEGER, duration REAL,
                     bytes_dl INTEGER, bytes_ul INTEGER,
                     net_type TEXT, range_supported INTEGER,
-                    content_length INTEGER, cancelled INTEGER
+                    content_length INTEGER, cancelled INTEGER,
+                    kind TEXT DEFAULT 'speed'
                 )
                 """.trimIndent()
             )
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            db.execSQL("DROP TABLE IF EXISTS $TABLE")
-            onCreate(db)
+            // v1 → v2：新增 kind 列区分普通测速与压力测试，历史数据保留
+            if (oldVersion < 2) {
+                runCatching { db.execSQL("ALTER TABLE $TABLE ADD COLUMN kind TEXT DEFAULT 'speed'") }
+            }
         }
     }
 
@@ -66,6 +69,7 @@ object HistoryDb {
             put("range_supported", if (r.rangeSupported) 1 else 0)
             put("content_length", r.contentLength)
             put("cancelled", if (r.cancelled) 1 else 0)
+            put("kind", r.kind)
         }
         db(ctx).insert(TABLE, null, cv)
     }
@@ -74,7 +78,7 @@ object HistoryDb {
         val out = ArrayList<TestResult>()
         db(ctx).rawQuery(
             "SELECT time, server, final_url, dl_avg, dl_max, ul_avg, ul_max, ping, jitter, loss," +
-                " threads, duration, bytes_dl, bytes_ul, net_type, range_supported, content_length, cancelled" +
+                " threads, duration, bytes_dl, bytes_ul, net_type, range_supported, content_length, cancelled, kind" +
                 " FROM $TABLE ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
@@ -98,7 +102,8 @@ object HistoryDb {
                         netType = c.getString(14) ?: "",
                         rangeSupported = c.getInt(15) == 1,
                         contentLength = c.getLong(16),
-                        cancelled = c.getInt(17) == 1
+                        cancelled = c.getInt(17) == 1,
+                        kind = c.getString(18) ?: TestResult.KIND_SPEED
                     )
                 )
             }
@@ -119,11 +124,12 @@ object HistoryDb {
     /** 导出 CSV（用于分享/报告中转） */
     fun toCsv(rows: List<TestResult>): String {
         val sb = StringBuilder()
-        sb.append("时间,服务器,平均下载Mbps,最大下载Mbps,平均上传Mbps,最大上传Mbps,Ping(ms),抖动(ms),丢包(%),线程,耗时(s),下载量MB,上传量MB,网络类型\n")
+        sb.append("时间,类型,服务器,平均下载Mbps,最大下载Mbps,平均上传Mbps,最大上传Mbps,Ping(ms),抖动(ms),丢包(%),线程,耗时(s),下载量MB,上传量MB,网络类型\n")
         for (r in rows) {
             sb.append(
                 listOf(
                     r.time,
+                    if (r.kind == TestResult.KIND_STRESS) "压力测试" else "普通测速",
                     r.server,
                     fmt(r.dlAvg * 8 / 1e6), fmt(r.dlMax * 8 / 1e6),
                     fmt(r.ulAvg * 8 / 1e6), fmt(r.ulMax * 8 / 1e6),

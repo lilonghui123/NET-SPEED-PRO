@@ -17,6 +17,12 @@ object SettingsStore {
     private const val K_AUTO = "auto_threads"
     private const val K_THEME = "theme_mode"
 
+    // 压力测试参数：数据量按 GB、时长按秒
+    private const val K_ST_CAP_GB = "stress_cap_gb"
+    private const val K_ST_DURATION = "stress_duration"
+    private const val K_ST_DIRECTION = "stress_direction"
+    private const val K_ST_THREADS = "stress_threads"
+
     private fun sp(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -56,6 +62,28 @@ object SettingsStore {
             .putInt(K_CAP, cfg.capMb)
             .putString(K_UNIT, cfg.unit)
             .putBoolean(K_AUTO, cfg.autoThreads)
+            .apply()
+    }
+
+    /** 压力测试配置：数据量上限 GB / 时长秒，均有档位与自定义值 */
+    fun loadStress(ctx: Context): StressConfig {
+        val p = sp(ctx)
+        val dir = (p.getString(K_ST_DIRECTION, StressConfig.DIR_DOWN) ?: StressConfig.DIR_DOWN)
+            .let { if (it == StressConfig.DIR_UP) StressConfig.DIR_UP else StressConfig.DIR_DOWN }
+        return StressConfig(
+            capGb = p.getFloat(K_ST_CAP_GB, 5f).toDouble().coerceIn(StressConfig.MIN_CAP_GB, StressConfig.MAX_CAP_GB),
+            durationSec = p.getInt(K_ST_DURATION, 300).coerceIn(StressConfig.MIN_SEC, StressConfig.MAX_SEC),
+            threads = p.getInt(K_ST_THREADS, 16).coerceIn(1, 64),
+            direction = dir
+        )
+    }
+
+    fun saveStress(ctx: Context, cfg: StressConfig) {
+        sp(ctx).edit()
+            .putFloat(K_ST_CAP_GB, cfg.capGb.coerceIn(StressConfig.MIN_CAP_GB, StressConfig.MAX_CAP_GB).toFloat())
+            .putInt(K_ST_DURATION, cfg.durationSec.coerceIn(StressConfig.MIN_SEC, StressConfig.MAX_SEC))
+            .putInt(K_ST_THREADS, cfg.threads.coerceIn(1, 64))
+            .putString(K_ST_DIRECTION, if (cfg.direction == StressConfig.DIR_UP) StressConfig.DIR_UP else StressConfig.DIR_DOWN)
             .apply()
     }
 }

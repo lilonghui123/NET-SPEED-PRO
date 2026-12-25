@@ -1,6 +1,6 @@
 # NET SPEED PRO
 
-双端网络测速工具：**Windows 桌面版 · Android APP**，同一套测速算法、同一套单位口径、同一套数据格式，同时提供**浅色 / 深色 / 跟随系统**三档界面主题。
+双端网络测速工具：**Windows 桌面版 · Android APP**，同一套测速算法、同一套单位口径、同一套数据格式，同时提供**浅色 / 深色 / 跟随系统**三档界面主题，以及一个独立的 **GB 级压力测试**模式。
 
 **中文** | [English](README.en.md)
 
@@ -16,7 +16,7 @@
 | 最低系统 | Windows 10 | Android 10（API 29） |
 | 交付物 | `NET_SPEED_PRO_V1.0_Setup.exe`（自研安装向导，装到 `D:\NET SPEED PRO V1.0`） | `NET_SPEED_PRO.apk`（已签名，可直接装） |
 | 验证状态 | 已打包安装，安装版实测通过 | 模拟器 + 真机实测通过 |
-| 界面 | 仪表盘 + 线程管理 + 历史 + 服务器 + 设置五页，浅色 / 深色 | 四页底部导航，手机竖屏优先，浅色 / 深色 |
+| 界面 | 仪表盘 + 压力测试 + 线程管理 + 历史 + 服务器 + 设置六页，浅色 / 深色 | 五页底部导航（含压测），手机竖屏优先，浅色 / 深色 |
 
 ## 功能
 
@@ -29,6 +29,7 @@
 - **多服务器**：内置多台测速源，可自动选优，也可在设置里换地址。
 - **单位切换**：Mbps / MB/s / KB/s 三档，两端算法完全一致。
 - **浅色模式**：跟随系统 / 浅色 / 深色三档，手动切换即时生效，选择持久化；深色保留 v1.0 原配色。
+- **压力测试**：独立页面，数据量上限按 **GB**（1 / 2 / 5 / 10 GB，自定义 0.5–12 GB）、时长上限按 **秒**（60 / 300 / 600 / 1800 秒，自定义 30–7200 秒），先到先停，持续真实流量压满链路。
 
 ## 界面主题
 
@@ -45,6 +46,34 @@ Windows 浅色（测速页 / 设置页 / 历史页）：
 Android 浅色（真机 Redmi K20 Pro / Android 13）与深色：
 
 <img src="screenshots/android/n01_theme_light_home.png" width="260" alt="Android 浅色测速页" /> <img src="screenshots/android/n03_theme_light_result.png" width="260" alt="Android 浅色测速结果" /> <img src="screenshots/android/n06_theme_dark_home.png" width="260" alt="Android 深色测速页" />
+
+## 压力测试（v1.2）
+
+普通测速是「跑固定时长看速度」，压力测试反过来：**给一条数据量或时长的上限，把链路一直压到上限为止**，用来看长时间满载下的平均速度、峰值与稳定性。
+
+参数口径两端完全一致：
+
+| 参数 | 档位 | 自定义范围 | 默认 |
+| --- | --- | --- | --- |
+| 压测方向 | 下载压力 / 上传压力（单向） | — | 下载压力 |
+| 数据量上限 | 1 / 2 / 5 / 10 GB | 0.5–12 GB（步进 0.5） | 5 GB |
+| 时长上限 | 60 / 300 / 600 / 1800 秒 | 30–7200 秒 | 300 秒 |
+| 并发线程 | 4 / 8 / 16 / 32 / 64（Android 沿用 1–64） | 同左 | 16 |
+
+- **先到先停**：数据量到达、时长到达、手动点停止，任一先发生就结束；数据量与时长各一条进度条，两条同时推进。
+- **可以压过源文件体积**：压测下载对分段队列做回绕，读到测速源末尾后从起点继续抢下一段，所以 12 GB 目标也能真实喂满，不会空转。
+- **单独入库**：结果写进同一个历史库，用 `kind` 区分，历史列表里压测记录带琥珀色「压测」标签并额外显示实际上传量，CSV 导出多一列「类型」。
+- **Android 前台服务**：通知栏实时显示「方向 速度 · 已传/总量 · 已用/目标秒」，结束时通知标题为「压测结束」。
+
+Windows 压测页（浅色待机 / 深色运行中 / 深色完成）：
+
+![Windows 压测页](screenshots/windows/theme_light_stress.png)
+![Windows 压测运行中](screenshots/windows/14_stress_running.png)
+![Windows 压测完成](screenshots/windows/15_stress_result.png)
+
+Android 压测页（真机 Redmi K20 Pro，1 GB / 60 s / 8 线程）：
+
+<img src="screenshots/android/s01_stress_page.png" width="260" alt="Android 压测页" /> <img src="screenshots/android/s04_stress_live.png" width="260" alt="Android 压测运行中" /> <img src="screenshots/android/s05_stress_done.png" width="260" alt="Android 压测完成" />
 
 ## 测速算法（两端同一套）
 
@@ -76,6 +105,14 @@ Android（MuMu 模拟器，18.2 s 一轮）：467.7 / 601.1 Mbps 下载，37.05 
 Android（Redmi K90 Pro Max 真机，WiFi，16 线程）：97.70 MB/s（约 782 Mbps）下载，8.76 MB/s 上传，55 ms Ping，0% 丢包。
 
 Android（Redmi K20 Pro 真机，Android 13，WiFi 5GHz，16 线程，浅色主题）：385.4 Mbps 下载（峰值 416.3），58.91 Mbps 上传（峰值 88.47），Ping 34 ms，Jitter 1.6 ms，丢包 0%，18.8 s 一轮。
+
+压力测试（v1.2，全部真实流量）：
+
+| 端 / 参数 | 结束原因 | 传输量 | 平均 / 峰值 | 耗时 |
+| --- | --- | --- | --- | --- |
+| Windows 下载 0.5 GB / 30 s / 16 线程 | 数据量先到 | 512.01 MB | 98.08 MB/s（约 785 Mbps）/ 113.4 MB/s | 5.2 s |
+| Windows 上传 0.5 GB / 30 s / 8 线程 | 时长先到 | 184.5 MB | 6.45 MB/s（约 51.6 Mbps）/ — | 33.7 s |
+| K20 Pro 下载 1 GB / 60 s / 8 线程 | 时长先到 | 588.7 MB | 82.31 / 109.0 Mbps | 61.4 s |
 
 ![Windows 测速中](screenshots/windows/06_live_download.png)
 
@@ -131,6 +168,7 @@ CHANGELOG.md  版本记录
 
 - Android 在国产 ROM 上受后台策略影响，需要允许自启动/后台运行，否则长时间后台测速会被系统杀掉。
 - 默认单阶段 10 秒、下载上限 200 MB；千兆环境约 20 秒跑完一轮，可在设置里改到 2048 MB / 60 秒。
+- 压力测试是单向的，一轮只压一个方向；压测期间会长时间占满带宽，1 GB 数据量约等于 8 Gb 流量，移动网络注意套餐。
 - 测速依赖公网节点（网易 CDN、Cloudflare），节点变更时在设置里换地址即可。
 - 模拟器（NAT 网络）上传速率会明显低于真机，属正常现象。
 

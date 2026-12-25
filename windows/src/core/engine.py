@@ -105,6 +105,35 @@ class SpeedEngine:
         self._job = asyncio.run_coroutine_threadsafe(self._run_job(params), self.loop)
         return True
 
+    def start_stress(self, direction: str = "download", cap_gb: float = 5.0,
+                     duration: int = 300, threads: Optional[int] = None,
+                     url: Optional[str] = None, upload_url: Optional[str] = None) -> bool:
+        """压力测试：固定 GB 数据量上限 + 固定秒时长上限，先到者结束。"""
+        if self._running:
+            self.emit("log", message="已有任务正在运行")
+            return False
+        if not self.loop:
+            self.emit("error", message="测速引擎尚未初始化")
+            return False
+        direction = "upload" if str(direction).lower() == "upload" else "download"
+        cap_gb = max(0.5, min(12.0, float(cap_gb)))
+        duration = max(30, min(7200, int(duration)))
+        self._stop_flag = False
+        self._running = True
+        params = {
+            "kind": "stress",
+            "direction": direction,
+            "cap_gb": cap_gb,
+            "threads": int(threads or self.config.default_threads),
+            "duration": duration,
+            "cap_mb": 0,
+            "rounds": 1,
+            "url": url or self.config.download_url or self.config.speed_url,
+            "upload_url": upload_url or self.config.upload_url,
+        }
+        self._job = asyncio.run_coroutine_threadsafe(self._run_job(params), self.loop)
+        return True
+
     def pause(self):
         if self._test is not None:
             try:
@@ -231,6 +260,9 @@ class SpeedEngine:
             "rounds": [], "notes": [],
         }
         try:
+            if p.get("kind") == "stress":
+                await self._stress_job(p, started, result, session)
+                return
             # 1) 探测：短链解析 / 类型 / Range
             self.emit("phase", phase="probe", text="正在解析测速地址并检测服务器能力…")
             info: ProbeInfo = await probe_url(session, p["url"], cfg.connect_timeout)
@@ -366,6 +398,114 @@ class SpeedEngine:
                 except Exception:  # noqa: BLE001
                     pass
 
+    async def _stress_job(self, p, started, result, session):
+        """压力测试主体：单方向持续真实传输，数据量(GB)或时长(秒)先到即停。"""
+        cfg = self.config
+        direction = p.get("direction", "download")
+        cap_gb = float(p.get("cap_gb", 5.0))
+        cap_bytes = int(cap_gb * 1024 ** 3)
+        duration = float(p.get("duration", 300))
+        threads = max(1, min(cfg.max_threads, int(p.get("threads", cfg.default_threads))))
+        result["stress"] = {"direction": direction, "cap_gb": cap_gb, "duration_cap": duration}
+        result["threads"] = threads
+
+        self.emit("phase", phase="probe", text="正在解析压测源并检测服务器能力…")
+        info: ProbeInfo = await probe_url(session, p["url"], cfg.connect_timeout)
+        self.emit("probe", info=info)
+        result["final_url"] = info.final_url
+        result["server"] = info.final_url or p["url"]
+        result["handshake_ms"] = round(info.elapsed_ms, 1)
+        result["content_length"] = info.content_length
+        result["range_supported"] = info.range_verified
+        result["content_type"] = info.content_type
+
+        if not info.ok:
+            msg = f"压测源不可用：{info.error}"
+            self.emit("error", message=msg)
+            result["error"] = msg
+            self.emit("finished", result=self._merge(result, p, started))
+            return
+        if info.kind == "page":
+            msg = "该地址返回网页/文本内容，无法用于压测，请使用直链文件地址。"
+            self.emit("error", message=msg)
+            result["error"] = msg
+            self.emit("finished", result=self._merge(result, p, started))
+            return
+        if direction == "download" and not info.range_verified:
+            result["notes"].append("服务器不支持 Range，压测降级为单连接真实下载")
+            self.emit("log", message=result["notes"][-1])
+
+        self.emit("phase", phase="ping", text="正在测量网络延迟、抖动与丢包率…")
+        host, port = host_port(info.final_url or p["url"])
+        lat = await measure_latency(host, port, count=10, interval=0.1,
+                                   timeout=min(3.0, cfg.connect_timeout))
+        result.update({"ping": lat["ping"], "jitter": lat["jitter"], "loss": lat["loss"]})
+        self.emit("latency", **lat, host=host)
+
+        cap_text = f"{cap_gb:g} GB"
+        if direction == "upload":
+            self.emit("phase", phase="upload_check", text="正在验证上传压测接口…")
+            chk = await check_upload_endpoint(session, p["upload_url"], cfg.connect_timeout)
+            if not chk["ok"]:
+                msg = f"上传接口不可用（{chk['error']}）"
+                self.emit("error", message=msg)
+                result["error"] = msg
+                self.emit("finished", result=self._merge(result, p, started))
+                return
+            self.emit("phase", phase="stress_up",
+                      text=f"上传压测 · 目标 {cap_text} · 上限 {duration:.0f} 秒 · {threads} 线程")
+            test = UploadTest(p["upload_url"], threads, duration, cap_bytes,
+                              on_sample=lambda s: self.emit("sample", **s),
+                              on_log=lambda m: self.emit("log", message=m),
+                              connect_timeout=cfg.connect_timeout,
+                              read_timeout=max(30, cfg.read_timeout))
+            self._test = test
+            res = await test.run()
+            self._test = None
+            if not res.get("ok"):
+                msg = res.get("error") or "上传压测未获得有效数据"
+                self.emit("error", message=msg)
+                result["error"] = msg
+            else:
+                result["bytes_ul"] = res["bytes"]
+                result["ul_avg"] = res["avg_bps"]
+                result["ul_max"] = res["max_bps"]
+                result["rounds"].append({"phase": "upload", "index": 1,
+                                         "avg": res["avg_bps"], "max": res["max_bps"],
+                                         "bytes": res["bytes"], "duration": res["duration"]})
+                self.emit("log", message=(
+                    f"上传压测完成：平均 {res['avg_bps'] / 1e6 * 8:.2f} Mbps，"
+                    f"峰值 {res['max_bps'] / 1e6 * 8:.2f} Mbps，"
+                    f"传输 {res['bytes'] / 1024 ** 3:.2f} GB / {res['duration']:.1f}s"))
+        else:
+            self.emit("phase", phase="stress_down",
+                      text=f"下载压测 · 目标 {cap_text} · 上限 {duration:.0f} 秒 · {threads} 线程")
+            res = await measure_download_round(
+                p["url"], threads, duration, cap_bytes,
+                lambda s: self.emit("sample", **s),
+                on_log=lambda m: self.emit("log", message=m),
+                connect_timeout=cfg.connect_timeout, read_timeout=cfg.read_timeout,
+                write_to_disk=False, dynamic=cfg.dynamic_adjust, probe=info,
+                on_test=lambda t: setattr(self, "_test", t), loop_on_end=True)
+            self._test = None
+            if not res.get("ok"):
+                msg = res.get("error", "下载压测失败")
+                self.emit("error", message=msg)
+                result["error"] = msg
+            else:
+                result["bytes_dl"] = res["bytes"]
+                result["dl_avg"] = res["avg_bps"]
+                result["dl_max"] = res["max_bps"]
+                result["rounds"].append({"phase": "download", "index": 1,
+                                         "avg": res["avg_bps"], "max": res["max_bps"],
+                                         "bytes": res["bytes"], "duration": res["duration"]})
+                self.emit("log", message=(
+                    f"下载压测完成：平均 {res['avg_bps'] / 1e6 * 8:.2f} Mbps，"
+                    f"峰值 {res['max_bps'] / 1e6 * 8:.2f} Mbps，"
+                    f"传输 {res['bytes'] / 1024 ** 3:.2f} GB / {res['duration']:.1f}s"))
+
+        self.emit("finished", result=self._merge(result, p, started))
+
     def _merge(self, result: Dict[str, Any], p: Dict[str, Any], started: float) -> Dict[str, Any]:
         result.setdefault("threads", p["threads"])
         result.update({
@@ -374,6 +514,8 @@ class SpeedEngine:
             "test_time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
             "duration_setting": p["duration"],
             "cap_mb": p["cap_mb"],
+            "cap_gb": p.get("cap_gb", 0),
+            "stress_direction": p.get("direction", ""),
             "rounds_count": p["rounds"],
             "upload_url": p["upload_url"],
             "cancelled": bool(self._stop_flag),

@@ -29,6 +29,33 @@ data class TestConfig(
     val autoThreads: Boolean = true
 )
 
+/**
+ * 压力测试配置：数据量上限按 GB、时长上限按秒，二者先到先停。
+ * 档位之外允许自定义，范围见常量。
+ */
+data class StressConfig(
+    val capGb: Double = 5.0,
+    val durationSec: Int = 300,
+    val threads: Int = 16,
+    val direction: String = DIR_DOWN
+) {
+    companion object {
+        const val DIR_DOWN = "down"
+        const val DIR_UP = "up"
+
+        const val MIN_CAP_GB = 0.5
+        const val MAX_CAP_GB = 12.0
+        const val MIN_SEC = 30
+        const val MAX_SEC = 7200
+
+        val CAP_PRESETS = listOf(1.0, 2.0, 5.0, 10.0)
+        val SEC_PRESETS = listOf(60, 300, 600, 1800)
+
+        fun capBytes(gb: Double): Long =
+            (gb.coerceIn(MIN_CAP_GB, MAX_CAP_GB) * 1024.0 * 1024.0 * 1024.0).toLong()
+    }
+}
+
 data class TestResult(
     val time: String,
     val server: String,
@@ -47,8 +74,14 @@ data class TestResult(
     val netType: String,
     val rangeSupported: Boolean,
     val contentLength: Long,
-    val cancelled: Boolean
-)
+    val cancelled: Boolean,
+    val kind: String = KIND_SPEED
+) {
+    companion object {
+        const val KIND_SPEED = "speed"
+        const val KIND_STRESS = "stress"
+    }
+}
 
 data class SpeedUiState(
     val running: Boolean = false,
@@ -79,7 +112,13 @@ data class SpeedUiState(
     val threadStats: List<ThreadStat> = emptyList(),
     val elapsed: Double = 0.0,
     val message: String = "",
-    val result: TestResult? = null
+    val result: TestResult? = null,
+    // ---------- 压力测试 ----------
+    val stressMode: Boolean = false,
+    val stressCapBytes: Long = 0,
+    val stressTargetSec: Int = 0,
+    val stressElapsed: Double = 0.0,
+    val stressDirection: String = StressConfig.DIR_DOWN
 )
 
 /**
@@ -115,6 +154,34 @@ object SpeedEngine {
             message = "正在解析测速地址…"
         )
         worker = Thread({ runJob(context, config, onDone) }, "speed-engine").also { it.start() }
+    }
+
+    /**
+     * 压力测试：按设定的数据量上限（GB）与时长上限（秒）持续真实传输，先到者结束。
+     * 与普通测速共用探针、延迟采样与历史库，只是参数与展示口径不同。
+     */
+    fun startStress(context: Context, cfg: StressConfig, onDone: (TestResult) -> Unit = {}) {
+        if (isRunning()) return
+        stopFlag = false
+        pausedFlag = false
+        val base = SettingsStore.load(context)
+        val net = NetProbe.netInfo(context)
+        val capBytes = StressConfig.capBytes(cfg.capGb)
+        _state.value = SpeedUiState(
+            running = true,
+            phase = "探测中",
+            threads = cfg.threads.coerceIn(1, DownloadTest.MAX_THREADS),
+            unit = base.unit,
+            server = base.downloadUrl.ifBlank { base.url },
+            netType = net.type,
+            netDetail = net.detail,
+            message = "正在解析测速地址…",
+            stressMode = true,
+            stressCapBytes = capBytes,
+            stressTargetSec = cfg.durationSec,
+            stressDirection = cfg.direction
+        )
+        worker = Thread({ runStressJob(context, cfg, base, onDone) }, "stress-engine").also { it.start() }
     }
 
     fun pause() {
@@ -242,12 +309,111 @@ object SpeedEngine {
         }
     }
 
+    /**
+     * 压力测试任务：只跑一个方向（下载或上传），按 GB 数据量上限与秒级时长上限持续传输。
+     * 分段游标开启回绕，源文件小于目标数据量时也能继续吃满链路。
+     */
+    private fun runStressJob(
+        context: Context,
+        cfg: StressConfig,
+        base: TestConfig,
+        onDone: (TestResult) -> Unit
+    ) {
+        val startedAt = System.currentTimeMillis()
+        val capBytes = StressConfig.capBytes(cfg.capGb)
+        val targetSec = cfg.durationSec.coerceIn(StressConfig.MIN_SEC, StressConfig.MAX_SEC)
+        val threads = cfg.threads.coerceIn(1, DownloadTest.MAX_THREADS)
+        val uploadDir = cfg.direction == StressConfig.DIR_UP
+        try {
+            val client = NetProbe.defaultClient(threads)
+            val targetUrl = base.downloadUrl.ifBlank { base.url }
+            val probe = NetProbe.probe(client, targetUrl)
+            if (!probe.ok) {
+                _state.value = _state.value.copy(
+                    running = false, phase = "失败",
+                    message = probe.message, server = targetUrl
+                )
+                return
+            }
+
+            val (host, port) = NetProbe.hostPort(probe.finalUrl)
+            val (ping, jitter, loss) = NetProbe.latency(host, port, 10)
+
+            _state.value = _state.value.copy(
+                phase = if (uploadDir) "上传压测" else "下载压测",
+                ping = ping, jitter = jitter, loss = loss,
+                server = probe.finalUrl, finalUrl = probe.finalUrl,
+                rangeSupported = probe.rangeSupported,
+                contentLength = probe.contentLength,
+                threads = threads,
+                message = "目标 ${Units.fmtBytes(capBytes)} · 上限 ${targetSec} 秒 · ${threads} 线程"
+            )
+
+            var avg = 0.0
+            var peak = 0.0
+            var bytes = 0L
+
+            if (!uploadDir) {
+                val d = DownloadTest(
+                    probe.finalUrl, probe.contentLength, threads, targetSec, capBytes,
+                    loopOnEnd = true
+                )
+                dl = d
+                val dlThread = Thread({ d.run() }, "stress-dl")
+                dlThread.start()
+                peak = sampleLoop(d, "下载", capBytes, isDownload = true, targetSec = targetSec)
+                dlThread.join(3000)
+                bytes = d.bytes()
+                val sec = d.activeNanos / 1e9
+                avg = if (sec > 0) bytes / sec else 0.0
+                dl = null
+            } else {
+                val (okUp, upMsg) = UploadTest.checkEndpoint(base.uploadUrl)
+                if (!okUp) {
+                    _state.value = _state.value.copy(
+                        running = false, phase = "失败",
+                        message = "上传接口不可用：$upMsg"
+                    )
+                    return
+                }
+                val u = UploadTest(base.uploadUrl, threads, targetSec, capBytes)
+                ul = u
+                val ulThread = Thread({ u.run() }, "stress-ul")
+                ulThread.start()
+                peak = sampleLoop(u, "上传", capBytes, isDownload = false, targetSec = targetSec)
+                ulThread.join(3000)
+                bytes = u.bytes()
+                val sec = u.activeNanos / 1e9
+                avg = if (sec > 0) bytes / sec else 0.0
+                ul = null
+            }
+
+            finish(
+                context, base, probe, ping, jitter, loss, threads,
+                if (uploadDir) 0.0 else avg, if (uploadDir) 0.0 else peak,
+                if (uploadDir) avg else 0.0, if (uploadDir) peak else 0.0,
+                if (uploadDir) 0L else bytes, if (uploadDir) bytes else 0L,
+                startedAt, cancelled = stopFlag, onDone = onDone,
+                kind = TestResult.KIND_STRESS
+            )
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                running = false, phase = "失败",
+                message = "压测失败：${e.message ?: e.javaClass.simpleName}"
+            )
+        } finally {
+            dl = null
+            ul = null
+        }
+    }
+
     /** 200ms 采样；返回本阶段峰值（每秒窗口内的瞬时速度）。 */
     private fun sampleLoop(
         test: Any,
         label: String,
         capBytes: Long,
-        isDownload: Boolean
+        isDownload: Boolean,
+        targetSec: Int = 0
     ): Double {
         val bytesOf: () -> Long = {
             when (test) {
@@ -304,6 +470,13 @@ object SpeedEngine {
                 else -> ""
             }
         }
+        val activeSecOf: () -> Double = {
+            when (test) {
+                is DownloadTest -> test.activeNanos / 1e9
+                is UploadTest -> test.activeNanos / 1e9
+                else -> 0.0
+            }
+        }
 
         var prevBytes = 0L
         var prevAt = System.currentTimeMillis()
@@ -354,35 +527,56 @@ object SpeedEngine {
                 )
             }
             val act = activeOf()
+            val activeSec = activeSecOf()
+            val isStress = targetSec > 0
+            val targetBytes = if (capBytes > 0) capBytes.toDouble() else 1.0
+            val byteProg = (total / targetBytes).coerceIn(0.0, 1.0)
+            val timeProg = if (isStress) (activeSec / targetSec).coerceIn(0.0, 1.0) else 0.0
+            val prog = if (isStress) max(byteProg, timeProg).toFloat() else byteProg.toFloat()
 
             val st = _state.value
             if (isDownload) {
                 _state.value = st.copy(
                     running = true,
-                    phase = if (pausedFlag) "已暂停" else "下载测速",
+                    phase = when {
+                        pausedFlag -> "已暂停"
+                        isStress -> "下载压测"
+                        else -> "下载测速"
+                    },
                     downBps = smooth,
                     avgDown = if (accTicks > 0) accSum / accTicks else 0.0,
                     maxDown = max(st.maxDown, peak),
-                    progress = (total.toFloat() / capBytes).coerceIn(0f, 1f),
+                    progress = prog,
                     activeThreads = act,
                     bytes = total,
                     threadStats = stats,
                     downSamples = (st.downSamples + smooth.toFloat()).takeLast(90),
-                    unit = st.unit
+                    unit = st.unit,
+                    stressElapsed = if (isStress) activeSec else st.stressElapsed
                 )
             } else {
                 _state.value = st.copy(
                     running = true,
-                    phase = if (pausedFlag) "已暂停" else "上传测速",
+                    phase = when {
+                        pausedFlag -> "已暂停"
+                        isStress -> "上传压测"
+                        else -> "上传测速"
+                    },
                     upBps = smooth,
                     maxUp = max(st.maxUp, peak),
                     avgUp = if (accTicks > 0) accSum / accTicks else 0.0,
-                    progress = (total.toFloat() / capBytes).coerceIn(0f, 1f),
+                    progress = prog,
                     activeThreads = act,
                     bytes = total,
                     threadStats = stats,
                     upSamples = (st.upSamples + smooth.toFloat()).takeLast(90),
-                    message = "$label 中…"
+                    stressElapsed = if (isStress) activeSec else st.stressElapsed,
+                    message = if (isStress) {
+                        "$label 压测中 · ${Units.fmtBytes(total)} / ${Units.fmtBytes(capBytes)} · " +
+                            "${activeSec.toInt()}s / ${targetSec}s"
+                    } else {
+                        "$label 中…"
+                    }
                 )
             }
         }
@@ -399,7 +593,8 @@ object SpeedEngine {
         dlBytes: Long, ulBytes: Long,
         startedAt: Long,
         cancelled: Boolean,
-        onDone: (TestResult) -> Unit
+        onDone: (TestResult) -> Unit,
+        kind: String = TestResult.KIND_SPEED
     ) {
         val seconds = (System.currentTimeMillis() - startedAt) / 1000.0
         val result = TestResult(
@@ -415,11 +610,13 @@ object SpeedEngine {
             netType = _state.value.netType,
             rangeSupported = probe.rangeSupported,
             contentLength = probe.contentLength,
-            cancelled = cancelled
+            cancelled = cancelled,
+            kind = kind
         )
         if (!cancelled) {
             runCatching { HistoryDb.save(context, result) }
         }
+        val isStress = kind == TestResult.KIND_STRESS
         _state.value = _state.value.copy(
             running = false,
             paused = false,
@@ -434,7 +631,13 @@ object SpeedEngine {
             threadStats = emptyList(),
             activeThreads = 0,
             result = result,
-            message = if (cancelled) "测速已停止" else "测速完成"
+            stressElapsed = if (isStress) seconds else _state.value.stressElapsed,
+            message = when {
+                cancelled && isStress -> "压测已停止"
+                cancelled -> "测速已停止"
+                isStress -> "压测完成 · 传输 ${Units.fmtBytes(dlBytes + ulBytes)}"
+                else -> "测速完成"
+            }
         )
         onDone(result)
     }

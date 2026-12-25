@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -48,6 +49,7 @@ import com.netspeedpro.app.service.SpeedTestService
 import com.netspeedpro.app.ui.DashboardScreen
 import com.netspeedpro.app.ui.HistoryScreen
 import com.netspeedpro.app.ui.SettingsScreen
+import com.netspeedpro.app.ui.StressScreen
 import com.netspeedpro.app.ui.ThreadsScreen
 import com.netspeedpro.app.ui.theme.NspColors
 import com.netspeedpro.app.ui.theme.NspTheme
@@ -97,7 +99,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { Speed, Threads, History, Settings }
+private enum class Tab { Speed, Stress, Threads, History, Settings }
 
 @Composable
 private fun AppRoot(themeMode: String, onThemeMode: (String) -> Unit) {
@@ -105,6 +107,7 @@ private fun AppRoot(themeMode: String, onThemeMode: (String) -> Unit) {
     val st by SpeedEngine.state.collectAsState()
     var tab by remember { mutableStateOf(Tab.Speed) }
     var cfg by remember { mutableStateOf(SettingsStore.load(ctx)) }
+    var stressCfg by remember { mutableStateOf(SettingsStore.loadStress(ctx)) }
     var history by remember { mutableStateOf<List<TestResult>>(emptyList()) }
     var refresh by remember { mutableIntStateOf(0) }
 
@@ -124,6 +127,7 @@ private fun AppRoot(themeMode: String, onThemeMode: (String) -> Unit) {
         bottomBar = {
             NavigationBar(containerColor = NspColors.Panel, tonalElevation = 0.dp) {
                 NavItem("测速", Icons.Filled.PlayArrow, tab == Tab.Speed) { tab = Tab.Speed }
+                NavItem("压测", Icons.Filled.Warning, tab == Tab.Stress) { tab = Tab.Stress }
                 NavItem("线程", Icons.Filled.List, tab == Tab.Threads) { tab = Tab.Threads }
                 NavItem("历史", Icons.Filled.Home, tab == Tab.History) { tab = Tab.History }
                 NavItem("设置", Icons.Filled.Settings, tab == Tab.Settings) { tab = Tab.Settings }
@@ -153,6 +157,23 @@ private fun AppRoot(themeMode: String, onThemeMode: (String) -> Unit) {
                         cfg = cfg.copy(unit = it)
                         SettingsStore.save(ctx, cfg)
                     }
+                )
+
+                Tab.Stress -> StressScreen(
+                    st = st,
+                    cfg = stressCfg,
+                    onConfig = {
+                        stressCfg = it
+                        SettingsStore.saveStress(ctx, it)
+                    },
+                    onStart = {
+                        val c = SettingsStore.loadStress(ctx)
+                        stressCfg = c
+                        SettingsStore.saveStress(ctx, c)
+                        SpeedEngine.setUnit(cfg.unit)
+                        SpeedTestService.startStress(ctx)
+                    },
+                    onStop = { SpeedEngine.stop() }
                 )
 
                 Tab.Threads -> ThreadsScreen(st)

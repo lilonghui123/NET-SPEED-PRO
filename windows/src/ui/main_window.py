@@ -255,13 +255,16 @@ class MainWindow(QMainWindow):
         sl.addWidget(brand)
 
         self.nav_buttons: List[NavButton] = []
-        nav_items = [("测速中心", "◎"), ("线程管理", "≡"), ("历史记录", "◷"),
-                     ("测速服务器", "⇄"), ("软件设置", "⚙")]
-        for i, (name, ch) in enumerate(nav_items):
+        # (显示名, 图标, 页面索引)：压力测试页索引为 5，放在测速中心之后
+        nav_items = [("测速中心", "◎", 0), ("压力测试", "⚡", 5), ("线程管理", "≡", 1),
+                     ("历史记录", "◷", 2), ("测速服务器", "⇄", 3), ("软件设置", "⚙", 4)]
+        self._nav_pages: List[int] = []
+        for i, (name, ch, idx) in enumerate(nav_items):
             b = NavButton(name, ch)
-            b.clicked.connect(lambda _=False, idx=i: self.switch_page(idx))
+            b.clicked.connect(lambda _=False, page=idx: self.switch_page(page))
             sl.addWidget(b)
             self.nav_buttons.append(b)
+            self._nav_pages.append(idx)
         sl.addStretch(1)
 
         self.side_status = QLabel("●  网络在线")
@@ -324,7 +327,7 @@ class MainWindow(QMainWindow):
         self.speed_page = SpeedPage(self.cfg)
         self._pages[0] = self.speed_page
         self.stack.addWidget(self.speed_page)
-        for _ in range(4):
+        for _ in range(5):
             self.stack.addWidget(QWidget())   # 占位，首次访问时替换为真实页面
         rl.addWidget(self.stack, 1)
 
@@ -401,7 +404,8 @@ class MainWindow(QMainWindow):
         if idx:
             self.switch_page(idx)
 
-    # ---------------- 页面懒加载 ----------------    @property
+    # ---------------- 页面懒加载 ----------------
+    @property
     def threads_page(self):
         return self._ensure_page(1)
 
@@ -417,7 +421,18 @@ class MainWindow(QMainWindow):
     def settings_page(self):
         return self._ensure_page(4)
 
+    @property
+    def stress_page(self):
+        return self._ensure_page(5)
+
     def _make_page(self, idx: int) -> QWidget:
+        if idx == 5:
+            from .page_stress import StressPage
+            p = StressPage(self.cfg)
+            p.request_start.connect(self.start_stress)
+            p.request_stop.connect(self.stop_test)
+            p.set_unit(self.cfg.unit)
+            return p
         if idx == 1:
             from .page_threads import ThreadsPage
             p = ThreadsPage(self.cfg.unit)
@@ -495,14 +510,16 @@ class MainWindow(QMainWindow):
     def switch_page(self, idx: int):
         self._ensure_page(idx)      # 首次进入才构建该页
         self.stack.setCurrentIndex(idx)
+        pages = getattr(self, "_nav_pages", None) or list(range(len(self.nav_buttons)))
         for i, b in enumerate(self.nav_buttons):
-            b.setChecked(i == idx)
+            b.setChecked(pages[i] == idx)
         titles = [
             ("测速中心", "多线程真实流量测速 · 下载 / 上传 / 延迟"),
             ("线程管理中心", "线程总数 / 活跃 / 完成 / 失败 · 动态负载均衡"),
             ("历史记录", "SQLite 本地存档 · 趋势曲线 · Excel 导出"),
             ("测速服务器", "多服务器管理 · 自动选择最佳节点"),
             ("软件设置", "测速地址 / 线程 / 超时 / 托盘 / 开机自启"),
+            ("压力测试", "固定 GB 数据量 + 固定秒时长 · 持续真实流量压测"),
         ]
         self.page_title.setText(titles[idx][0])
         self.page_sub.setText(titles[idx][1])
@@ -520,6 +537,7 @@ class MainWindow(QMainWindow):
             return
         p = self.speed_page.current_params()
         self._user_stopped = False
+        self._stress_active = False
         self._running = True
         self.engine.config = self.cfg
         ok = self.engine.start_test(kind, threads=p["threads"], duration=p["duration"],
@@ -537,6 +555,34 @@ class MainWindow(QMainWindow):
         self.btn_quick_stop.setEnabled(True)
         self.pill.set_state("测速中", theme.CYAN)
         self.status(f"开始测速 · {p['threads']} 线程 · {p['duration']} 秒 · 上限 {p['cap_mb']} MB")
+
+    def start_stress(self):
+        """压力测试：固定 GB 数据量上限 + 固定秒时长上限，走独立入口与独立页。"""
+        if self._running:
+            self.status("已有任务正在运行")
+            return
+        p = self.stress_page.current_params()
+        self._user_stopped = False
+        self._stress_active = True
+        self._running = True
+        self.engine.config = self.cfg
+        ok = self.engine.start_stress(direction=p["direction"], cap_gb=p["cap_gb"],
+                                      duration=p["duration"], threads=p["threads"])
+        if not ok:
+            self._running = False
+            self._stress_active = False
+            return
+        self.stress_page.reset_display()
+        self.stress_page.set_running(True)
+        self.speed_page.gauge.set_status("压测中")
+        self.speed_page.set_running(True)
+        self.btn_quick_start.setEnabled(False)
+        self.btn_quick_stop.setEnabled(True)
+        self.pill.set_state("压测中", theme.CYAN)
+        self.status(f"开始压测 · {'上传' if p['direction'] == 'upload' else '下载'} · "
+                    f"{p['cap_gb']:g} GB · 上限 {p['duration']} 秒 · {p['threads']} 线程")
+        if self.stack.currentIndex() != 5:
+            self.switch_page(5)
 
     def pause_test(self, paused: bool):
         self.engine.pause() if paused else self.engine.resume()
@@ -583,6 +629,7 @@ class MainWindow(QMainWindow):
 
     # ---------------- 事件循环 ----------------
     def _drain_events(self):
+        stress = getattr(self, "_stress_active", False)
         for e in self.engine.drain():
             t = e.get("type")
             if t == "started":
@@ -592,6 +639,8 @@ class MainWindow(QMainWindow):
                 self.speed_page.gauge.set_status(e.get("text", "")[:28])
                 self.pill.set_state(self._phase_name(e.get("phase")), theme.CYAN)
                 self.status(e.get("text", ""))
+                if stress and 5 in self._pages:
+                    self._pages[5].on_phase(e.get("text", ""))
             elif t == "probe":
                 info = e.get("info")
                 self._last_probe = info
@@ -603,6 +652,8 @@ class MainWindow(QMainWindow):
             elif t == "latency":
                 self.speed_page.on_latency(e)
             elif t == "sample":
+                if stress and 5 in self._pages:
+                    self._pages[5].on_sample(e)
                 self.speed_page.on_sample(e)
                 threads = e.get("threads") or []
                 if threads:
@@ -611,10 +662,14 @@ class MainWindow(QMainWindow):
                         active=int(e.get("active_threads") or 0))
             elif t == "log":
                 self.speed_page.add_log(e.get("message", ""))
+                if stress and 5 in self._pages:
+                    self._pages[5].on_log(e.get("message", ""))
                 self.status(e.get("message", ""))
             elif t == "error":
                 msg = e.get("message", "")
                 self.speed_page.add_log("⚠ " + msg)
+                if stress and 5 in self._pages:
+                    self._pages[5].on_log("⚠ " + msg)
                 self.status("⚠ " + msg)
             elif t == "finished":
                 self._on_finished(e.get("result") or {})
@@ -624,17 +679,23 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _phase_name(phase: str) -> str:
         return {"probe": "解析地址", "ping": "测量延迟", "download": "下载测速",
-                "upload_check": "验证上传", "upload": "上传测速"}.get(phase, "测速中")
+                "upload_check": "验证上传", "upload": "上传测速",
+                "stress_down": "下载压测", "stress_up": "上传压测"}.get(phase, "测速中")
 
     def _on_finished(self, result: Dict[str, Any]):
         self._running = False
+        self.speed_page.set_running(False)
         if self._theme_pending:
             self._apply_theme(str(getattr(self.cfg, "theme", "system")))
         self._last_result = result
+        was_stress = bool(getattr(self, "_stress_active", False)) or result.get("kind") == "stress"
+        self._stress_active = False
         self.speed_page.on_finished(result)
         self.threads_page.set_engine_state("空闲")
         self.btn_quick_start.setEnabled(True)
         self.btn_quick_stop.setEnabled(False)
+        if 5 in self._pages:
+            self._pages[5].on_finished(result)
 
         ok = bool(result.get("dl_avg") or result.get("ul_avg"))
         if ok and not result.get("cancelled") and not self._user_stopped:
@@ -650,7 +711,21 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "测速失败", str(result["error"]))
         elif result.get("cancelled") or self._user_stopped:
             self.pill.set_state("已停止", theme.AMBER)
-            self.status("测速已停止")
+            self.status("压测已停止" if was_stress else "测速已停止")
+        elif was_stress:
+            up = str(result.get("stress_direction") or "") == "upload"
+            avg = float(result.get("ul_avg" if up else "dl_avg") or 0)
+            used = int(result.get("bytes_ul" if up else "bytes_dl") or 0)
+            self.pill.set_state("压测完成", theme.GREEN)
+            self.status(f"压测完成 · {'上传' if up else '下载'}平均 "
+                        f"{fmt_speed(avg, self.cfg.unit)} {self.cfg.unit} · "
+                        f"传输 {fmt_bytes(used)}")
+            if self.tray and (not self.isVisible() or self.isMinimized()):
+                self.tray.showMessage(
+                    "压测完成",
+                    f"{'上传' if up else '下载'}平均 {fmt_speed(avg, self.cfg.unit)} {self.cfg.unit}"
+                    f"  传输 {fmt_bytes(used)}",
+                    QSystemTrayIcon.Information, 4000)
         else:
             self.pill.set_state("已完成", theme.GREEN)
             self.status(f"测速完成 · 平均下载 {fmt_speed(result.get('dl_avg', 0), self.cfg.unit)} "
@@ -663,7 +738,9 @@ class MainWindow(QMainWindow):
                     f"上传 {fmt_speed(result.get('ul_avg', 0), self.cfg.unit)} {self.cfg.unit}",
                     QSystemTrayIcon.Information, 4000)
 
-        if ok and not result.get("cancelled") and self.isVisible() and not self.isMinimized():
+        # 压测结果已在压测页内完整展示，不再弹结果对话框打断长任务后的操作
+        if ok and not result.get("cancelled") and not was_stress \
+                and self.isVisible() and not self.isMinimized():
             dlg = ResultDialog(result, self.cfg.unit, self)
             dlg.exec()
             if dlg.report_requested:

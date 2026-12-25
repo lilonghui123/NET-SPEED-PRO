@@ -60,7 +60,27 @@ class SpeedTestService : Service() {
                             "上传 ${Units.fmtSpeed(result.ulAvg, Units.MBPS)} Mbps · " +
                             "Ping ${result.ping} ms"
                     }
-                    notifyDone(text)
+                    notifyDone(text, "测速完成")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                scope.launch { ticker() }
+                return START_NOT_STICKY
+            }
+            ACTION_START_STRESS -> {
+                startForeground(NOTI_ID, buildOngoing("准备中", "正在初始化压力测试…"))
+                val cfg = SettingsStore.loadStress(this)
+                SpeedEngine.startStress(this, cfg) { result ->
+                    val text = if (result.cancelled) {
+                        "压测已停止"
+                    } else {
+                        val dir = if (result.bytesUl > result.bytesDl) "上传" else "下载"
+                        val speed = if (dir == "上传") result.ulAvg else result.dlAvg
+                        "$dir 平均 ${Units.fmtSpeed(speed, Units.MBPS)} Mbps · " +
+                            "传输 ${Units.fmtBytes(result.bytesDl + result.bytesUl)} · " +
+                            "耗时 ${result.duration.toInt()} s"
+                    }
+                    notifyDone(text, "压测结束")
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -77,12 +97,19 @@ class SpeedTestService : Service() {
             val title = when {
                 st.paused -> "已暂停"
                 st.phase.isNotBlank() -> st.phase
-                else -> "测速中"
+                else -> if (st.stressMode) "压测中" else "测速中"
             }
-            val body = if (st.phase == "上传测速") {
-                "上传 ${Units.fmtSpeed(st.upBps, st.unit)} ${st.unit}"
-            } else {
-                "下载 ${Units.fmtSpeed(st.downBps, st.unit)} ${st.unit} · ${st.threads} 线程"
+            val body = when {
+                st.stressMode -> {
+                    val up = st.stressDirection == com.netspeedpro.app.core.StressConfig.DIR_UP
+                    val speed = if (up) st.upBps else st.downBps
+                    val label = if (up) "上传" else "下载"
+                    "$label ${Units.fmtSpeed(speed, st.unit)} ${st.unit} · " +
+                        "${Units.fmtBytes(st.bytes)} / ${Units.fmtBytes(st.stressCapBytes)} · " +
+                        "${st.stressElapsed.toInt()}/${st.stressTargetSec}s"
+                }
+                st.phase == "上传测速" -> "上传 ${Units.fmtSpeed(st.upBps, st.unit)} ${st.unit}"
+                else -> "下载 ${Units.fmtSpeed(st.downBps, st.unit)} ${st.unit} · ${st.threads} 线程"
             }
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             runCatching { nm.notify(NOTI_ID, buildOngoing(title, body)) }
@@ -111,14 +138,14 @@ class SpeedTestService : Service() {
             .build()
     }
 
-    private fun notifyDone(text: String) {
+    private fun notifyDone(text: String, title: String = "测速完成") {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(this, CHANNEL_DONE)
-            .setContentTitle("测速完成")
+            .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_speed)
             .setAutoCancel(true)
@@ -151,10 +178,16 @@ class SpeedTestService : Service() {
 
     companion object {
         const val ACTION_START = "com.netspeedpro.app.START"
+        const val ACTION_START_STRESS = "com.netspeedpro.app.START_STRESS"
         const val ACTION_STOP = "com.netspeedpro.app.STOP"
 
         fun start(ctx: Context) {
             val i = Intent(ctx, SpeedTestService::class.java).setAction(ACTION_START)
+            ctx.startForegroundService(i)
+        }
+
+        fun startStress(ctx: Context) {
+            val i = Intent(ctx, SpeedTestService::class.java).setAction(ACTION_START_STRESS)
             ctx.startForegroundService(i)
         }
     }

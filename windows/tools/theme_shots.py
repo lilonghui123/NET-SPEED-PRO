@@ -28,8 +28,8 @@ win.show()
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shots_theme")
 os.makedirs(OUT, exist_ok=True)
 
-PAGES = (("p0_speed", 0), ("p1_threads", 1), ("p2_history", 2),
-         ("p3_servers", 3), ("p4_settings", 4))
+PAGES = (("p0_speed", 0), ("p1_stress", 5), ("p2_threads", 1), ("p3_history", 2),
+         ("p4_servers", 3), ("p5_settings", 4))
 
 
 def shots(tag: str):

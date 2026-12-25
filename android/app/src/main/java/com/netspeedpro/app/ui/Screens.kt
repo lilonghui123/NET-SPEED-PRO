@@ -316,22 +316,43 @@ fun DashboardScreen(
 
 @Composable
 fun ResultCard(r: TestResult, unit: String) {
+    val isStress = r.kind == TestResult.KIND_STRESS
+    val upOnly = isStress && r.bytesUl > 0 && r.bytesDl == 0L
     PanelCard(Modifier.fillMaxWidth()) {
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (r.cancelled) "本次测速已中止" else "测速结果",
+                    when {
+                        r.cancelled && isStress -> "本次压测已中止"
+                        r.cancelled -> "本次测速已中止"
+                        isStress -> "压测结果 · " + (if (upOnly) "上传压力" else "下载压力")
+                        else -> "测速结果"
+                    },
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NspColors.Text
                 )
                 Spacer(Modifier.weight(1f))
                 Text(r.time, fontSize = 9.sp, color = NspColors.Dim)
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Metric("下载均值", Units.fmtSpeed(r.dlAvg, unit), unit, NspColors.Cyan)
-                Metric("下载峰值", Units.fmtSpeed(r.dlMax, unit), unit, NspColors.Cyan)
-                Metric("上传均值", Units.fmtSpeed(r.ulAvg, unit), unit, NspColors.Blue)
-                Metric("上传峰值", Units.fmtSpeed(r.ulMax, unit), unit, NspColors.Blue)
+            if (isStress && upOnly) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Metric("上传均值", Units.fmtSpeed(r.ulAvg, unit), unit, NspColors.Blue)
+                    Metric("上传峰值", Units.fmtSpeed(r.ulMax, unit), unit, NspColors.Blue)
+                    Metric("传输量", Units.fmtBytes(r.bytesUl), "", NspColors.Text)
+                }
+            } else if (isStress) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Metric("下载均值", Units.fmtSpeed(r.dlAvg, unit), unit, NspColors.Cyan)
+                    Metric("下载峰值", Units.fmtSpeed(r.dlMax, unit), unit, NspColors.Cyan)
+                    Metric("传输量", Units.fmtBytes(r.bytesDl), "", NspColors.Text)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Metric("下载均值", Units.fmtSpeed(r.dlAvg, unit), unit, NspColors.Cyan)
+                    Metric("下载峰值", Units.fmtSpeed(r.dlMax, unit), unit, NspColors.Cyan)
+                    Metric("上传均值", Units.fmtSpeed(r.ulAvg, unit), unit, NspColors.Blue)
+                    Metric("上传峰值", Units.fmtSpeed(r.ulMax, unit), unit, NspColors.Blue)
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -471,10 +492,24 @@ fun HistoryScreen(rows: List<TestResult>, unit: String, onClear: () -> Unit, onE
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(rows) { r ->
+                    val isStress = r.kind == TestResult.KIND_STRESS
                     PanelCard(Modifier.fillMaxWidth()) {
                         Column {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(r.time, fontSize = 11.sp, color = NspColors.Text)
+                                if (isStress) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Box(
+                                        Modifier
+                                            .background(
+                                                NspColors.Warn.copy(alpha = 0.16f),
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("压测", fontSize = 8.sp, color = NspColors.Warn)
+                                    }
+                                }
                                 Spacer(Modifier.weight(1f))
                                 Text(
                                     "${r.threads} 线程 · ${String.format("%.1f", r.duration)}s",
@@ -490,7 +525,12 @@ fun HistoryScreen(rows: List<TestResult>, unit: String, onClear: () -> Unit, onE
                                 Metric("丢包", String.format("%.1f", r.loss), "%")
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(r.netType + " · " + Units.fmtBytes(r.bytesDl), fontSize = 9.sp, color = NspColors.Dim)
+                            Text(
+                                r.netType + " · 下载 " + Units.fmtBytes(r.bytesDl) +
+                                    if (isStress) " · 上传 " + Units.fmtBytes(r.bytesUl)
+                                    else "",
+                                fontSize = 9.sp, color = NspColors.Dim
+                            )
                         }
                     }
                 }

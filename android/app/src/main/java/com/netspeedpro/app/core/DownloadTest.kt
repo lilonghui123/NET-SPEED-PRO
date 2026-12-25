@@ -16,7 +16,9 @@ class DownloadTest(
     private val contentLength: Long,
     threads: Int,
     private val durationSec: Int,
-    private val capBytes: Long
+    private val capBytes: Long,
+    /** 压测用：游标走到文件末尾后回绕到 0，可喂满超出源文件体积的目标数据量 */
+    private val loopOnEnd: Boolean = false
 ) {
     @Volatile var targetThreads: Int = threads.coerceIn(1, MAX_THREADS)
     @Volatile var paused: Boolean = false
@@ -99,8 +101,8 @@ class DownloadTest(
                 Thread.sleep(30)
                 continue
             }
-            val start = segmentCursor.getAndAdd(segSize)
-            if (start >= contentLength) {
+            val start = nextStart()
+            if (start < 0) {
                 synchronized(perThreadState) { perThreadState[index] = 2 }
                 Thread.sleep(50)
                 continue
@@ -152,6 +154,23 @@ class DownloadTest(
             errors.incrementAndGet()
         }
         synchronized(perThreadState) { perThreadState[index] = 2 }
+    }
+
+    /**
+     * 抢占式分配下一段起点。返回 -1 表示没有可用分段。
+     * loopOnEnd=true 时游标超出文件末尾会自动回绕，供长时间压测重复读取同一文件。
+     */
+    private fun nextStart(): Long {
+        if (contentLength <= 0) return -1
+        while (true) {
+            val cur = segmentCursor.get()
+            if (cur >= contentLength) {
+                if (!loopOnEnd) return -1
+                if (segmentCursor.compareAndSet(cur, 0)) continue
+                continue
+            }
+            if (segmentCursor.compareAndSet(cur, cur + segSize)) return cur
+        }
     }
 
     /** 当前活跃线程数（有实际吞吐的线程） */

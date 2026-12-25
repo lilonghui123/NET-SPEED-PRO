@@ -166,7 +166,7 @@ fun SettingsScreen(
                 Text("关于", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NspColors.Text)
                 Spacer(Modifier.height(4.dp))
                 Text("NET SPEED PRO 1.0 · Android", fontSize = 10.sp, color = NspColors.Dim)
-                Text("多线程真实网络测速（下载/上传/延迟/抖动/丢包），测速算法与 Windows、iOS 版统一。", fontSize = 10.sp, color = NspColors.Dim)
+                Text("多线程真实网络测速（下载/上传/延迟/抖动/丢包），测速算法与 Windows 版统一。", fontSize = 10.sp, color = NspColors.Dim)
                 Text("数据全部来自真实网络传输，不含任何模拟数据。", fontSize = 10.sp, color = NspColors.Good)
                 Spacer(Modifier.height(4.dp))
                 Text("后台测速依赖前台服务，Android 系统可能限制长时间后台运行。", fontSize = 9.sp, color = NspColors.Dim)

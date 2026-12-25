@@ -12,8 +12,8 @@ android {
         applicationId = "com.netspeedpro.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     // 签名材料不入仓库：从环境变量或 gradle.properties 读取。

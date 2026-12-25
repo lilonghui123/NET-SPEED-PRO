@@ -2,7 +2,7 @@
 
 Windows 多线程网络测速软件 · Python 3 + PySide6 + asyncio + aiohttp + SQLite + PyQtGraph
 
-深色科技风（蓝 / 青）界面，中央大型圆形仪表盘实时显示下载、上传、线程数、Ping、抖动、丢包与测试进度。
+深色科技风（蓝 / 青）界面 · 已内置**浅色模式**（跟随系统 / 手动切换）。中央大型圆形仪表盘实时显示下载、上传、线程数、Ping、抖动、丢包与测试进度。
 所有速度数据均来自真实 HTTP 传输字节数，**不含任何模拟或估算数据**。
 
 ---
@@ -97,6 +97,7 @@ Windows 多线程网络测速软件 · Python 3 + PySide6 + asyncio + aiohttp + 
 | 写盘 | 是否落盘（关闭则纯内存丢弃，更省 IO） | 开 |
 | 自动清理临时文件 | 结束后删除 `nsp_*.tmp` | 开 |
 | 启动时自动选择线程数 | 依据探测结果推荐 | 开 |
+| 外观主题 | 跟随系统 / 浅色 / 深色，切换后立即生效 | 跟随系统 |
 
 配置保存在 `%APPDATA%\NetSpeedPro\config.json`。
 
@@ -116,7 +117,7 @@ src/
     exporter.py           Excel（openpyxl 双表）+ HTML 报告
     units.py              bps ⇄ Mbps/MB/s/KB/s、字节格式化
   ui/
-    theme.py              深色 QSS + 勾选图标生成 + 深色标题栏
+    theme.py              深/浅双调色板 + QSS + 勾选图标 + 标题栏跟随
     gauge.py              240° 圆弧自绘仪表盘
     charts.py             pyqtgraph 曲线/柱状/趋势
     widgets.py            卡片、指标块、线程 chip、状态胶囊

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 APP_NAME = "NET SPEED PRO"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.2.0"
 
 
 def app_data_dir() -> Path:
@@ -89,6 +89,12 @@ class Config:
 
     servers: List[Dict[str, Any]] = field(default_factory=lambda: [dict(s) for s in DEFAULT_SERVERS])
 
+    # ---------- 压力测试 ----------
+    stress_cap_gb: float = 5.0       # 数据量上限(GB)，0.5–12
+    stress_duration: int = 300       # 时长上限(秒)，30–7200
+    stress_direction: str = "download"   # download=下载压力 / upload=上传压力
+    stress_threads: int = 16
+
     # ---------- 仪表盘 ----------
     gauge_scale_max: int = 0                  # 0=自动跟随峰值；>0 固定刻度上限（当前速度单位）
     gauge_show_sub: bool = True               # 中央显示反方向速度
@@ -141,3 +147,12 @@ class Config:
         self.gauge_metric_rows = 2 if int(self.gauge_metric_rows) == 2 else 1
         keys = [k for k in str(self.gauge_metrics).split(",") if k in ("threads", "ping", "jitter", "loss")]
         self.gauge_metrics = ",".join(dict.fromkeys(keys))
+        # 压力测试参数独立于普通测速区间
+        try:
+            self.stress_cap_gb = max(0.5, min(12.0, float(self.stress_cap_gb)))
+        except (TypeError, ValueError):
+            self.stress_cap_gb = 5.0
+        self.stress_duration = max(30, min(7200, int(self.stress_duration)))
+        if self.stress_direction not in ("download", "upload"):
+            self.stress_direction = "download"
+        self.stress_threads = max(1, min(self.max_threads, int(self.stress_threads)))
